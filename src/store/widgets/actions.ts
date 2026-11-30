@@ -2,6 +2,8 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { uspacySdk } from '@uspacy/sdk';
 import { ICreateWidgetData } from '@uspacy/sdk/lib/models/messenger';
 
+import { emulateLoading, getOnboardingTourMocks, toMockResponse } from '../onboardingTour/helpers';
+
 export const createWidget = createAsyncThunk('messenger/createWidget', async (data: ICreateWidgetData, { rejectWithValue }) => {
 	try {
 		return (await uspacySdk.messengerService.createWidget(data)).data;
@@ -12,8 +14,11 @@ export const createWidget = createAsyncThunk('messenger/createWidget', async (da
 
 export const getWidgets = createAsyncThunk(
 	'messenger/getWidgets',
-	async ({ limit, page }: { limit?: number; page?: number }, { rejectWithValue }) => {
+	async ({ limit, page }: { limit?: number; page?: number }, { rejectWithValue, getState }) => {
 		try {
+			const mockWidgets = (await getOnboardingTourMocks(getState))?.widgets;
+			if (mockWidgets) return emulateLoading(toMockResponse(mockWidgets, page));
+
 			return (await uspacySdk.messengerService.getWidgets(limit, page)).data;
 		} catch (e) {
 			return rejectWithValue(e);
