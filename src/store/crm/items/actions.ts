@@ -3,6 +3,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { uspacySdk } from '@uspacy/sdk';
 import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ICallFilters, IEntityFilters, IFilter, IFilterCurrenciesAmount } from '@uspacy/sdk/lib/models/crm-filters';
+import { IFunnel } from '@uspacy/sdk/lib/models/crm-funnel';
 import { IMassActions } from '@uspacy/sdk/lib/models/crm-mass-actions';
 import { IProduct } from '@uspacy/sdk/lib/models/crm-products';
 import { IField } from '@uspacy/sdk/lib/models/field';
@@ -13,6 +14,30 @@ import { normalizeCategories, normalizeProduct, normalizeProductForView } from '
 import { updateOnboardingTourEntity } from '../../onboardingTour';
 import { emulateLoading, findMockEntity, getMockEntitiesByStage, getOnboardingTourMocks, toMockResponse } from '../../onboardingTour/helpers';
 import { IOnboardingTourMocks } from '../../onboardingTour/types';
+
+const placeMockItemsOnBoard = (
+	{ getState, dispatch }: { getState: () => unknown; dispatch: (action: unknown) => unknown },
+	entityCode: string,
+	items: IEntityData[],
+	stageIds: (string | number)[],
+) => {
+	const isOnBoard = items.some((item) => stageIds.some((stageId) => String(stageId) === String(item.kanban_stage_id)));
+	if (isOnBoard || !stageIds.length) return items;
+
+	const funnels = (getState() as { crm?: { funnels?: Record<string, { data?: IFunnel[] }> } }).crm?.funnels?.[entityCode]?.data || [];
+	const getStageIndex = (stageId: number | string) =>
+		[...(funnels.find((funnel) => funnel.stages?.some((stage) => String(stage.id) === String(stageId)))?.stages || [])]
+			.sort((a, b) => a.sort - b.sort)
+			.findIndex((stage) => String(stage.id) === String(stageId));
+	const boardFunnelId = funnels.find((funnel) => funnel.stages?.some((stage) => String(stage.id) === String(stageIds[0])))?.id;
+
+	return items.map((item) => {
+		const targetStageId = stageIds[Math.max(getStageIndex(item.kanban_stage_id), 0)] ?? stageIds[0];
+		const data = { ...item, kanban_stage_id: Number(targetStageId), ...(boardFunnelId && { funnel_id: boardFunnelId }) };
+		dispatch(updateOnboardingTourEntity({ entityCode, data }));
+		return data;
+	});
+};
 
 const getMockItems = (mocks: IOnboardingTourMocks | null, entityCode: string) => {
 	if (['tasks', 'activities'].includes(entityCode)) return mocks?.activities;
@@ -365,8 +390,9 @@ export const fetchKanbanBoard = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
-			const mockItems = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
-			if (mockItems) {
+			const mocks = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
+			if (mocks) {
+				const mockItems = placeMockItemsOnBoard(thunkAPI, entityCode, mocks, stageIds);
 				return emulateLoading({
 					stages: stageIds.reduce((acc, stageId) => {
 						const { data, meta } = toMockResponse(getMockEntitiesByStage(mockItems, stageId));
