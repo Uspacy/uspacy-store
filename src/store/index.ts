@@ -40,6 +40,7 @@ import migrationsReducer from './migrations';
 import newsfeed from './newsfeed';
 import notifications from './notifications';
 import oauthClients from './oauthClients';
+import onboardingTour from './onboardingTour';
 import pageTitle from './pageTitle';
 import profile from './profile';
 import reindex from './reindex';
@@ -111,6 +112,7 @@ const rootReducer = combineReducers({
 	pageTitle,
 	reindex,
 	mentions,
+	onboardingTour,
 });
 
 export const setupStore = () => {

@@ -7,6 +7,7 @@ import { IField } from '@uspacy/sdk/lib/models/field';
 import { oauthProvider, oauthType } from '@uspacy/sdk/lib/models/oauthIntegrations';
 import { ICalendarSettings, ISyncSettings } from '@uspacy/sdk/lib/services/CrmTasksService/calendars-settings.dto';
 
+import { emulateLoading, findMockActivity, getOnboardingTourMocks, toMockResponse } from '../onboardingTour/helpers';
 import { getFilterParams } from './../../helpers/filterFieldsArrs';
 import { makeURIParams } from './../../helpers/makeURIParams';
 
@@ -38,6 +39,9 @@ export const fetchTasksWithFilters = createAsyncThunk(
 		const filterParam = getFilterParams(data.params as any, data?.fields || []);
 		const params = makeURIParams(filterParam);
 		try {
+			const mockActivities = (await getOnboardingTourMocks(thunkAPI.getState))?.activities;
+			if (mockActivities) return emulateLoading(toMockResponse(mockActivities, data.params?.page));
+
 			const res = await uspacySdk.crmTasksService.getTasksWithFilters(params, data?.signal);
 			return res?.data;
 		} catch (e) {
@@ -61,8 +65,23 @@ export const editTask = createAsyncThunk('crmTasks/edit', async ({ id, data }: {
 	}
 });
 
+export const fetchCalendarTasks = createAsyncThunk('crmTasks/fetchCalendarTasks', async (params: object, thunkAPI) => {
+	try {
+		const mockActivities = (await getOnboardingTourMocks(thunkAPI.getState))?.activities;
+		if (mockActivities) return emulateLoading(toMockResponse(mockActivities));
+
+		const res = await uspacySdk.crmTasksService.getTasksWithFilters(params);
+		return res?.data;
+	} catch (e) {
+		return thunkAPI.rejectWithValue(e);
+	}
+});
+
 export const fetchTaskById = createAsyncThunk('crmTasks/fetchTaskById', async (id: string, thunkAPI) => {
 	try {
+		const mockActivity = findMockActivity(await getOnboardingTourMocks(thunkAPI.getState), id);
+		if (mockActivity) return emulateLoading(mockActivity);
+
 		const res = await uspacySdk.crmTasksService.getTask(id);
 		return res?.data;
 	} catch (e) {
