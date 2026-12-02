@@ -1,9 +1,11 @@
 import { IEntityCardResponse } from '@uspacy/sdk/lib/models/crm-card';
 import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ITask as IActivity } from '@uspacy/sdk/lib/models/crm-tasks';
+import { IFolders } from '@uspacy/sdk/lib/models/email';
 import { IForm } from '@uspacy/sdk/lib/models/forms';
-import { ICreateWidgetData } from '@uspacy/sdk/lib/models/messenger';
+import { IChat, ICreateWidgetData, IExternalChatStatus, IMessage } from '@uspacy/sdk/lib/models/messenger';
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
+import { IUser } from '@uspacy/sdk/lib/models/user';
 
 export type TOnboardingTourScenario = 'salesAndClients' | 'communications' | 'teamWork';
 
@@ -16,6 +18,11 @@ export interface IOnboardingTourMocks {
 	tasks?: ITask[];
 	widgets?: ICreateWidgetData[];
 	forms?: IForm[];
+	chats?: IChat[];
+	externalChats?: Record<IExternalChatStatus, IChat[]>;
+	messages?: Record<string, IMessage[]>;
+	emailFolders?: IFolders;
+	users?: IUser[];
 }
 
 export interface IState {

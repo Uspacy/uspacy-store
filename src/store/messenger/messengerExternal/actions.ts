@@ -4,6 +4,7 @@ import { IChat, IExternalChatStatus } from '@uspacy/sdk/lib/models/messenger';
 import { IUser } from '@uspacy/sdk/lib/models/user';
 
 import { formatChats } from '../../../helpers/messenger';
+import { emulateLoading, getOnboardingTourMocks } from '../../onboardingTour/helpers';
 
 const DEFAULT_EXTERNAL_PAGE_SIZE = 30;
 
@@ -25,6 +26,18 @@ export const fetchExternalChatsPage = createAsyncThunk(
 		try {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const state: any = getState();
+			const mockChats = (await getOnboardingTourMocks(getState))?.externalChats;
+			if (mockChats) {
+				return emulateLoading({
+					status,
+					isFirstPage: !cursor,
+					pinned: [],
+					data: cursor ? [] : mockChats[status] || [],
+					nextCursor: null,
+					hasNext: false,
+				});
+			}
+
 			const users = (state.users?.data || []).filter((u) => u.authUserId);
 			const profile = state.profile?.data || {};
 			const { data } = await uspacySdk.messengerService.getExternalChatsPage({ externalStatuses: status, cursor, limit });

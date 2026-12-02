@@ -15,6 +15,7 @@ import {
 import { IUser } from '@uspacy/sdk/lib/models/user';
 
 import { formatChats } from '../../../helpers/messenger';
+import { emulateLoading, getOnboardingTourMocks } from '../../onboardingTour/helpers';
 
 export const fetchChats = createAsyncThunk(
 	'messenger/fetchChats',
@@ -22,6 +23,9 @@ export const fetchChats = createAsyncThunk(
 		try {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const state: any = getState();
+			const mockChats = (await getOnboardingTourMocks(getState))?.chats;
+			if (mockChats) return emulateLoading(mockChats);
+
 			const users = state.users.data.filter((u) => u.authUserId);
 			const profile = state.profile.data;
 			const { data: items } = await uspacySdk.messengerService.getChats({});
@@ -48,6 +52,9 @@ export const fetchMessages = createAsyncThunk(
 		try {
 			// eslint-disable-next-line @typescript-eslint/no-explicit-any
 			const state: any = getState();
+			const mockMessages = (await getOnboardingTourMocks(getState))?.messages?.[chatId];
+			if (mockMessages) return emulateLoading({ items: lastTimestamp || firstTimestamp ? [] : mockMessages, profile: state.profile.data });
+
 			const items = (await uspacySdk.messengerService.getMessages({ chatId, limit, lastTimestamp, firstTimestamp, unreadFirst })).data;
 
 			if (!messagesFromIndexedDb?.length) return { items, profile: state.profile.data };

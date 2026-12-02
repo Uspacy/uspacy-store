@@ -18,6 +18,7 @@ import {
 	updateLastMessageInExternalChat,
 	updateUnreadCountAndMentionedByChatId,
 } from '../../../helpers/messenger';
+import { prepareOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
 import { fetchAllExternalChats, fetchExternalChats, fetchExternalChatsPage } from './actions';
 import { IExternalChatsPagination, IState } from './types';
 
@@ -59,6 +60,14 @@ const initialState: IState = {
 		connectedTasks: [],
 		isLoadingConnectedTasks: false,
 	},
+};
+
+const resetExternalChats = (state: IState) => {
+	state.externalChats.items = initialState.externalChats.items;
+	state.externalChats.pagination = initialPagination;
+	state.externalChats.externalChatsLength = 0;
+	state.externalChats.firstPagesPending = 0;
+	state.externalChats.loading = true;
 };
 
 export const externalChatSlice = createSlice({
@@ -267,6 +276,8 @@ export const externalChatSlice = createSlice({
 		},
 	},
 	extraReducers: {
+		[prepareOnboardingTour.type]: resetExternalChats,
+		[stopOnboardingTour.type]: resetExternalChats,
 		[fetchExternalChatsPage.pending.type]: (
 			state,
 			action: PayloadAction<unknown, string, { arg: { status: keyof typeof STATUS_TO_ENUM; cursor?: string } }>,
