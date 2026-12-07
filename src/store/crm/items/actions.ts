@@ -44,6 +44,23 @@ const getMockItems = (mocks: IOnboardingTourMocks | null, entityCode: string) =>
 	return mocks?.entities[entityCode];
 };
 
+const getCallsParams = (params: { [key: string]: any }): ICallFilters => {
+	const {
+		responsible_id: responsibleId,
+		duration_by: durationBy,
+		duration_from: durationFrom,
+		duration_to: durationTo,
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars
+		boolean_operator: booleanOperator,
+		...otherParams
+	} = params;
+	return {
+		...otherParams,
+		...(responsibleId && { owner: responsibleId }),
+		...((!!durationFrom || !!durationTo) && { duration_by: durationBy, duration_to: durationTo, duration_from: durationFrom }),
+	} as ICallFilters;
+};
+
 export const fetchEntityItems = createAsyncThunk(
 	'crm/items/fetchEntityItems',
 	async (
@@ -71,21 +88,7 @@ export const fetchEntityItems = createAsyncThunk(
 			const params = getFilterParams(filters, fields || []) as { [key: string]: any };
 			switch (entityCode) {
 				case 'calls': {
-					const {
-						responsible_id: responsibleId,
-						duration_by: durationBy,
-						duration_from: durationFrom,
-						duration_to: durationTo,
-						// eslint-disable-next-line @typescript-eslint/no-unused-vars
-						boolean_operator: booleanOperator,
-						...otherParams
-					} = params;
-					const filter = {
-						...otherParams,
-						...(responsibleId && { owner: responsibleId }),
-						...((!!durationFrom || !!durationTo) && { duration_by: durationBy, duration_to: durationTo, duration_from: durationFrom }),
-					} as ICallFilters;
-					const res = await uspacySdk.crmCallsService.getCallsWithFilters(filter);
+					const res = await uspacySdk.crmCallsService.getCallsWithFilters({ ...getCallsParams(params), pagination_type: 'simple' });
 					return res?.data;
 				}
 				case 'products': {
@@ -129,6 +132,20 @@ export const fetchEntityItems = createAsyncThunk(
 					return res?.data;
 				}
 			}
+		} catch (e) {
+			return thunkAPI.rejectWithValue(e);
+		}
+	},
+);
+
+export const fetchCallsSummary = createAsyncThunk(
+	'crm/items/fetchCallsSummary',
+	async ({ fields, filters }: { filters: Omit<IEntityFilters, 'openDatePicker'>; fields: IField[] }, thunkAPI) => {
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-unused-vars
+			const { page, list, ...params } = getFilterParams(filters, fields || []) as { [key: string]: any };
+			const res = await uspacySdk.crmCallsService.getCallsSummary(getCallsParams(params));
+			return res?.data;
 		} catch (e) {
 			return thunkAPI.rejectWithValue(e);
 		}

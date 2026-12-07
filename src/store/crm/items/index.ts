@@ -1,4 +1,5 @@
 import { createSlice, current, isDraft, PayloadAction } from '@reduxjs/toolkit';
+import { ICallsSummary } from '@uspacy/sdk/lib/models/crm-calls';
 import { IEntityAmount, IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { IErrors } from '@uspacy/sdk/lib/models/crm-errors';
 import { IEntityFilters } from '@uspacy/sdk/lib/models/crm-filters';
@@ -11,6 +12,7 @@ import { normalizeProducts } from '../../../helpers/normalizeProduct';
 import {
 	createEntityItem,
 	deleteEntityItem,
+	fetchCallsSummary,
 	fetchEntityItems,
 	fetchEntityItemsByStage,
 	fetchEntityItemsByTimePeriod,
@@ -27,6 +29,8 @@ import { findItemInStages, insertIntoStage, isStale, moveCardBetweenStages, patc
 import { EntityItems, IMoveCardsData, IMoveRollback, IState } from './types';
 
 const snapshot = <T extends object>(value: T): T => (isDraft(value) ? (current(value) as T) : { ...value });
+
+const CALLS_CODE = 'calls';
 
 const initialState: IState = {};
 
@@ -59,6 +63,8 @@ const itemsReducer = createSlice({
 				state[entityCode].loading = true;
 				state[entityCode].errorMessage = null;
 				state[entityCode].meta = undefined;
+				state[entityCode].links = undefined;
+				state[entityCode].summary = undefined;
 				state[entityCode].pendingNewItems = [];
 			}
 
@@ -241,6 +247,7 @@ const itemsReducer = createSlice({
 				state[entityCode].data = action.payload.data;
 			}
 			state[entityCode].meta = action.payload.meta;
+			state[entityCode].links = action.payload.links;
 			state[entityCode].pendingNewItems = [];
 		},
 		[fetchEntityItems.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string } }>) => {
@@ -260,6 +267,30 @@ const itemsReducer = createSlice({
 			state[entityCode].loading = false;
 			state[entityCode].errorMessage = action.payload;
 			state[entityCode].meta = { total: 0, page: 1, list: 20 };
+			state[entityCode].links = undefined;
+		},
+		[fetchCallsSummary.pending.type]: (state, action: PayloadAction<unknown, string, { requestId: string }>) => {
+			if (!state[CALLS_CODE]) {
+				state[CALLS_CODE] = {
+					...initialData,
+					stages: {},
+					timePeriods: {},
+				};
+			}
+			state[CALLS_CODE].summary = {
+				...state[CALLS_CODE].summary,
+				loading: true,
+				errorMessage: null,
+				requestId: action.meta.requestId,
+			};
+		},
+		[fetchCallsSummary.fulfilled.type]: (state, action: PayloadAction<ICallsSummary, string, { requestId: string }>) => {
+			if (state[CALLS_CODE]?.summary?.requestId !== action.meta.requestId) return;
+			state[CALLS_CODE].summary = { data: action.payload, loading: false, errorMessage: null };
+		},
+		[fetchCallsSummary.rejected.type]: (state, action: PayloadAction<IErrors, string, { requestId: string; aborted: boolean }>) => {
+			if (state[CALLS_CODE]?.summary?.requestId !== action.meta.requestId) return;
+			state[CALLS_CODE].summary = { data: undefined, loading: false, errorMessage: action.payload };
 		},
 
 		[fetchEntityItemsByStage.fulfilled.type]: (
