@@ -7,6 +7,7 @@ import { IUser } from '@uspacy/sdk/lib/models/user';
 import {
 	checkExtChatStatus,
 	getUniqueItems,
+	IMessagesReader,
 	onlyUnique,
 	readLastMessageInChat,
 	readLastMessagesInChat,
@@ -186,9 +187,16 @@ export const externalChatSlice = createSlice({
 				message,
 			);
 		},
-		readExtMessagesAction(state, action: PayloadAction<{ items: { id: string; readBy: number[] }[]; chatId: string; profile: IUser }>) {
-			const { items, chatId, profile } = action.payload;
-			state.externalChats.items.active = readLastMessagesInChat(state.externalChats.items.active, items, chatId, profile);
+		readExtMessagesAction(
+			state,
+			action: PayloadAction<{ items: { id: string; readBy: number[] }[]; chatId: string; profile: IUser } & IMessagesReader>,
+		) {
+			const { items, chatId, profile, userId, unreadCount, unreadMentions } = action.payload;
+			state.externalChats.items.active = readLastMessagesInChat(state.externalChats.items.active, items, chatId, profile, {
+				userId,
+				unreadCount,
+				unreadMentions,
+			});
 		},
 		setTimestamp(state, action: PayloadAction<{ chatId: IChat['id']; divider: 'now' | 'original' }>) {
 			state.externalChats.items.active = state.externalChats.items.active
