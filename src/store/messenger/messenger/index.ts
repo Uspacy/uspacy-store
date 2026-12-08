@@ -315,15 +315,17 @@ export const chatSlice = createSlice({
 								...chat.lastMessage,
 								message: previewText,
 							},
-							// my own message was never counted as unread for me
+							// my own message was never counted as unread for me; without readBy it's unknown whether I read it
 							...(removedMessage.authorId !== profileId &&
+								Array.isArray(removedMessage.readBy) &&
 								!removedMessage.readBy.includes(profileId) && { unreadCount: Math.max(chat.unreadCount - 1, 0) }),
 						};
 					}
 
 					const [lastMessage, messageBeforeAfter] = messages.items;
 					// last message is not my and i dont was read his
-					const LMinMaIdrH = removedMessage.authorId !== profileId && !removedMessage.readBy.includes(profileId);
+					const LMinMaIdrH =
+						removedMessage.authorId !== profileId && Array.isArray(removedMessage.readBy) && !removedMessage.readBy.includes(profileId);
 					return {
 						...chat,
 						unreadMentions,
