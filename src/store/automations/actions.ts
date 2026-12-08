@@ -18,15 +18,21 @@ export const fetchAutomations = createAsyncThunk(
 	},
 );
 
-export const deleteAutomation = createAsyncThunk('automations/deleteAutomations', async (id: number, thunkAPI) => {
-	try {
-		await uspacySdk.automationsService.deleteAutomation(id);
+// a plain id keeps the executions of the automation running, the object form can cancel them as well
+export const deleteAutomation = createAsyncThunk(
+	'automations/deleteAutomations',
+	async (params: number | { id: number; cancelExecutions?: boolean }, thunkAPI) => {
+		const { id, cancelExecutions } = typeof params === 'number' ? { id: params, cancelExecutions: undefined } : params;
 
-		return id;
-	} catch (e) {
-		return thunkAPI.rejectWithValue('Failure');
-	}
-});
+		try {
+			await uspacySdk.automationsService.deleteAutomation(id, cancelExecutions);
+
+			return id;
+		} catch (e) {
+			return thunkAPI.rejectWithValue('Failure');
+		}
+	},
+);
 
 export const toggleAutomation = createAsyncThunk(
 	'automations/toggleAutomation',
