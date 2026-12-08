@@ -16,6 +16,7 @@ import differenceInMinutes from 'date-fns/differenceInMinutes';
 import { unreadMessagesValue } from '../../../const';
 import {
 	getUniqueItems,
+	IMessagesReader,
 	onlyUnique,
 	readLastMessageInChat,
 	readLastMessagesInChat,
@@ -308,7 +309,9 @@ export const chatSlice = createSlice({
 								...chat.lastMessage,
 								message: previewText,
 							},
-							...(!removedMessage.readBy.includes(profileId) && { unreadCount: chat.unreadCount - 1 }),
+							// my own message was never counted as unread for me
+							...(removedMessage.authorId !== profileId &&
+								!removedMessage.readBy.includes(profileId) && { unreadCount: Math.max(chat.unreadCount - 1, 0) }),
 						};
 					}
 
@@ -319,7 +322,7 @@ export const chatSlice = createSlice({
 						...chat,
 						unreadMentions,
 						lastMessage: lastMessage?.message !== unreadMessagesValue ? lastMessage : messageBeforeAfter,
-						...(LMinMaIdrH && { unreadCount: chat.unreadCount - 1 }),
+						...(LMinMaIdrH && { unreadCount: Math.max(chat.unreadCount - 1, 0) }),
 					};
 				}
 				return chat;
@@ -397,8 +400,8 @@ export const chatSlice = createSlice({
 				messageAction,
 			);
 		},
-		readMessages(state, action: PayloadAction<{ items: { id: string; readBy: number[] }[]; chatId: string; profile: IUser }>) {
-			const { items: itemsAction, chatId, profile } = action.payload;
+		readMessages(state, action: PayloadAction<{ items: { id: string; readBy: number[] }[]; chatId: string; profile: IUser } & IMessagesReader>) {
+			const { items: itemsAction, chatId, profile, userId, unreadCount, unreadMentions } = action.payload;
 			state.messages = state.messages.map((group) => {
 				if (group.chatId === chatId) {
 					const items = group.items.map((message) => {
@@ -417,7 +420,7 @@ export const chatSlice = createSlice({
 				}
 				return group;
 			});
-			state.chats.items = readLastMessagesInChat(state.chats.items, itemsAction, chatId, profile);
+			state.chats.items = readLastMessagesInChat(state.chats.items, itemsAction, chatId, profile, { userId, unreadCount, unreadMentions });
 		},
 		setActiveMessengerType(state, action: PayloadAction<EMessengerType>) {
 			state.activeMessengerType = action.payload;
