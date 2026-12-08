@@ -56,10 +56,13 @@ export const formatChats = (chats: IChat[], users: IUser[], profile: IUser, form
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const getUniqueItems = (items: any[]) => {
-	return items.reduce((acc, it) => {
-		if (!acc.find(({ id }) => id === it.id)) acc.push(it);
-		return acc;
-	}, []);
+	// the first item with an id is kept; a set instead of searching the result for every item (quadratic on long chats)
+	const ids = new Set();
+	return items.filter((it) => {
+		if (ids.has(it.id)) return false;
+		ids.add(it.id);
+		return true;
+	});
 };
 
 export const onlyUnique = (value, index, array) => {
@@ -163,6 +166,16 @@ const updateChatById = (chats: IChat[], newChat: IChat) =>
 		}
 		return chat;
 	});
+
+export const removeChatFromOtherBuckets = (
+	chats: IExternalChatsItems,
+	chatId: IChat['id'],
+	bucket: keyof IExternalChatsItems,
+): IExternalChatsItems => ({
+	active: bucket === 'active' ? chats.active : chats.active.filter((chat) => chat.id !== chatId),
+	undistributed: bucket === 'undistributed' ? chats.undistributed : chats.undistributed.filter((chat) => chat.id !== chatId),
+	inactive: bucket === 'inactive' ? chats.inactive : chats.inactive.filter((chat) => chat.id !== chatId),
+});
 
 export const updateExternalChat = (chats: IExternalChatsItems, chat: IChat) => ({
 	active: chat.externalChatStatus === EActiveEntity.ACTIVE_EXTERNAL ? updateChatById(chats.active, chat) : chats.active,

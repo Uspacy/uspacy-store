@@ -34,13 +34,13 @@ import forms from './forms';
 import groups from './groups';
 import history from './history';
 import marketing from './marketing';
+import mentions from './mentions';
 import messengerReducer from './messenger';
 import migrationsReducer from './migrations';
 import newsfeed from './newsfeed';
 import notifications from './notifications';
 import oauthClients from './oauthClients';
 import pageTitle from './pageTitle';
-import payments from './payments';
 import profile from './profile';
 import reindex from './reindex';
 import roles from './roles';
@@ -68,7 +68,6 @@ const rootReducer = combineReducers({
 	files,
 	groups,
 	notifications,
-	payments,
 	profile,
 	roles,
 	tasks,
@@ -111,6 +110,7 @@ const rootReducer = combineReducers({
 	widgets,
 	pageTitle,
 	reindex,
+	mentions,
 });
 
 export const setupStore = () => {
