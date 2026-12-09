@@ -41,6 +41,7 @@ import newsfeed from './newsfeed';
 import notifications from './notifications';
 import oauthClients from './oauthClients';
 import pageTitle from './pageTitle';
+import { productAnalyticsMiddleware } from './productAnalyticsMiddleware';
 import profile from './profile';
 import reindex from './reindex';
 import roles from './roles';
@@ -119,7 +120,7 @@ export const setupStore = () => {
 		middleware: (getDefaultMiddleware) =>
 			getDefaultMiddleware({
 				serializableCheck: false,
-			}).concat(startupCacheMiddleware),
+			}).concat(startupCacheMiddleware, productAnalyticsMiddleware),
 	});
 };
 
