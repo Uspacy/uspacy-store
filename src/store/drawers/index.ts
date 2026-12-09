@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 
 import { getParentUrl } from '../../helpers/getParentUrl';
+import { buildRubiconPrroLink } from '../../helpers/rubiconPrroPath';
 import { buildTasksCardLink, getTasksBasePath } from '../../helpers/tasksPath';
 import { IDrawerNavItem, IState } from './types';
 
@@ -57,14 +58,26 @@ export const multiDrawersSlice = createSlice({
 					return;
 				}
 
+				case 'u-prro': {
+					history.pushState(null, '', buildRubiconPrroLink(action.payload.entityCode, action.payload.entityId, action.payload.mode));
+					const findItem = state.drawers?.find((it) => it.id === action.payload.id);
+					state.drawers = findItem
+						? state.drawers?.map((it) => (it.id === findItem.id ? { ...it, ...action.payload } : it))
+						: [action.payload, ...(state.drawers || [])];
+					return;
+				}
+
 				default:
 					break;
 			}
 
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars
 			const { commentId, ...res } = action.payload?.initialValue ?? {};
-			if (state.drawers?.some((it) => it.entityCode === action.payload.entityCode && it.entityId === action.payload.entityId)) {
-				const findItem = state.drawers?.find((it) => it.entityCode === action.payload.entityCode && it.entityId === action.payload.entityId);
+			const findItem = state.drawers?.find(
+				(it) =>
+					it.service === action.payload.service && it.entityCode === action.payload.entityCode && it.entityId === action.payload.entityId,
+			);
+			if (findItem) {
 				if (findItem?.mode !== action?.payload?.mode) {
 					state.drawers = state?.drawers?.map((it) => (it?.id === findItem?.id ? { ...it, ...action.payload, initialValue: res } : it));
 				}
@@ -98,6 +111,13 @@ export const multiDrawersSlice = createSlice({
 				}
 				if (state.drawers?.[0]?.service === 'messenger') {
 					history.pushState(null, '', getParentUrl(state.initialLink));
+				}
+				if (state.drawers?.[0]?.service === 'u-prro') {
+					history.pushState(
+						null,
+						'',
+						buildRubiconPrroLink(state.drawers?.[0]?.entityCode, state.drawers?.[0]?.entityId, state.drawers?.[0]?.mode),
+					);
 				}
 			}
 		},

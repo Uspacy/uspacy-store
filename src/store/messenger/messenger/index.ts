@@ -1,4 +1,4 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, current, PayloadAction } from '@reduxjs/toolkit';
 import {
 	EMessengerType,
 	FetchMessagesRequest,
@@ -116,10 +116,9 @@ const prepareMessages = (items: IPreparedMessage[], profile: IUser) => {
 
 		const showTime = comparedMessage.id === message.id || differenceInMinutes(comparedMessage.timestamp, message.timestamp) > 1;
 
-		const preparedMessage = {
-			...message,
-			showTime,
-		};
+		// an already prepared message is kept as is: a new object for every message on every update (e.g. opening a chat)
+		// re-rendered all messages of the chat
+		const preparedMessage = message.showTime === showTime && 'showTime' in message ? message : { ...message, showTime };
 
 		if (index === lastFirstUnreadIndex && !origin.find((it) => it.isFirstUnread)) {
 			return [
@@ -147,19 +146,18 @@ export const chatSlice = createSlice({
 		},
 		setCurrentChat(state, action: PayloadAction<{ id: string; profile: IUser }>) {
 			state.chats.currentChatId = action.payload.id;
-			state.messages = state.messages.map((group) => {
-				if (group.chatId === action.payload.id) {
-					const items = prepareMessages(
-						group.items.filter((message) => !message.isFirstUnread),
-						action.payload.profile,
-					);
-					return {
-						...group,
-						items,
-					};
-				}
-				return group;
-			});
+			const groupIndex = state.messages.findIndex((group) => group.chatId === action.payload.id);
+			if (groupIndex === -1) return;
+			const group = state.messages[groupIndex];
+			// plain objects instead of immer drafts: drafting every message of a long chat is slow
+			const currentItems = current(group).items;
+			const items = prepareMessages(
+				currentItems.filter((message) => !message.isFirstUnread),
+				action.payload.profile,
+			);
+			// nothing changed (same messages, same divider): the group is kept, so the opened chat isn't re-rendered
+			if (items.length === currentItems.length && items.every((message, index) => message === currentItems[index])) return;
+			state.messages[groupIndex] = { ...current(group), items };
 		},
 		filterMessagesWithoutFirstUnread(state, action: PayloadAction<string>) {
 			state.messages = state.messages.map((group) => {
@@ -369,35 +367,28 @@ export const chatSlice = createSlice({
 				}
 				return group;
 			});
-			state.chats.items = state.chats.items.map((chat) => {
-				if (chat.id === action.payload.chatId && chat.lastMessage?.id === action.payload.id) {
-					return {
-						...chat,
-						lastMessage: action.payload,
-					};
-				}
-				return chat;
-			});
+			// the chats are changed only when it's the last message of a chat: a new chats array re-rendered the chats list
+			const chatIndex = state.chats.items.findIndex((chat) => chat.id === action.payload.chatId && chat.lastMessage?.id === action.payload.id);
+			if (chatIndex !== -1) {
+				state.chats.items[chatIndex] = {
+					...state.chats.items[chatIndex],
+					lastMessage: action.payload,
+				};
+			}
 		},
 		readMessage(state, action: PayloadAction<{ message: IMessage; userId: number }>) {
 			const { message: messageAction, userId } = action.payload;
-			state.messages = state.messages.map((group) => {
-				if (group.chatId === messageAction.chatId) {
-					const items = group.items.map((message) => {
-						if (message.id === messageAction.id)
-							return {
-								...message,
-								readBy: [...(message.readBy || []), userId],
-							};
-						return message;
-					});
-					return {
-						...group,
-						items,
-					};
-				}
-				return group;
-			});
+			// only the read message is changed: messages are read one by one, and copying the whole group for each of them
+			// re-rendered all messages of the chat
+			const group = state.messages.find((it) => it.chatId === messageAction.chatId);
+			const messageIndex = group ? group.items.findIndex((message) => message.id === messageAction.id) : -1;
+			if (messageIndex !== -1) {
+				const message = group.items[messageIndex];
+				group.items[messageIndex] = {
+					...message,
+					readBy: [...(message.readBy || []), userId],
+				};
+			}
 
 			state.chats.items = updateUnreadCountAndMentionedByChatId(
 				readLastMessageInChat(state.chats.items, messageAction, userId),
@@ -541,17 +532,10 @@ export const chatSlice = createSlice({
 				return chat;
 			});
 		},
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars
 		updateLastUnreadMessage(state, action: PayloadAction<IChat['id']>) {
-			state.messages = state.messages.map((it) => {
-				if (it.chatId === action.payload) {
-					return {
-						...it,
-						// items: setFirstUnreadMessage(it.items),
-					};
-				}
-
-				return it;
-			});
+			// the group used to be copied without changes (items: setFirstUnreadMessage(it.items) is disabled),
+			// which only re-rendered the chat on every chat switch, so the state is kept as is
 		},
 		readAllMessages(state, action: PayloadAction<{ chatId: IChat['id']; profile: IUser; userId: IUser['authUserId']; isExternal?: boolean }>) {
 			const { chatId, profile, userId, isExternal } = action.payload;
@@ -634,6 +618,9 @@ export const chatSlice = createSlice({
 		},
 		setUserTypingStatus(state, action: PayloadAction<{ chatId: IChat['id']; userId: IUserSettings['authUserId']; isTyping: boolean }>) {
 			const { chatId, userId, isTyping } = action.payload;
+			const isUserTyping = !!state.usersTypingStatus[chatId]?.typingUsersIds.includes(userId);
+			// a repeated event changes nothing: the state is kept, so the chats aren't re-rendered
+			if (isUserTyping === isTyping && state.usersTypingStatus[chatId]) return;
 			if (!state.usersTypingStatus[chatId]) {
 				state.usersTypingStatus[chatId] = { typingUsersIds: [] };
 			}
@@ -789,7 +776,10 @@ export const chatSlice = createSlice({
 		},
 
 		[fetchPinedMessages.fulfilled.type]: (state, action: PayloadAction<{ chatId: IChat['id']; items: IMessage[] }>) => {
-			state.pinedMessages = [...state.pinedMessages, action.payload];
+			// a refetched chat replaces its pinned messages: a second group of the chat was never read (find returns the first one)
+			const groupIndex = state.pinedMessages.findIndex((group) => group.chatId === action.payload.chatId);
+			if (groupIndex === -1) state.pinedMessages.push(action.payload);
+			else state.pinedMessages[groupIndex] = action.payload;
 		},
 		[getQuickAnswers.pending.type]: (state) => {
 			state.quickAnswers.loading = true;
