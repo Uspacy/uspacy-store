@@ -11,6 +11,16 @@ export type TOnboardingTourScenario = 'salesAndClients' | 'communications' | 'te
 
 export type TOnboardingTourStatus = 'idle' | 'preparing' | 'active';
 
+export type TOnboardingTourStepView = 'modal' | 'anchored' | 'corner';
+
+export interface IOnboardingTourStep {
+	id: string;
+	view: TOnboardingTourStepView;
+	path?: string;
+	reload?: boolean;
+	targets?: string[];
+}
+
 export interface IOnboardingTourMocks {
 	entities: Record<string, IEntityData[]>;
 	timelines: Record<string, IEntityCardResponse['timeline']>;
@@ -25,8 +35,19 @@ export interface IOnboardingTourMocks {
 	users?: IUser[];
 }
 
+export interface IOnboardingChecklist {
+	scenario: TOnboardingTourScenario | null;
+	done: string[];
+	hidden: boolean;
+	isOpen: boolean;
+}
+
+export type TSavedOnboardingChecklist = Omit<IOnboardingChecklist, 'isOpen'>;
+
 export interface IState {
 	status: TOnboardingTourStatus;
 	scenario: TOnboardingTourScenario | null;
+	stepId: string | null;
 	mocks: IOnboardingTourMocks;
+	checklist: IOnboardingChecklist;
 }
