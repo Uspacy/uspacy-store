@@ -72,13 +72,36 @@ declare global {
 	}
 }
 
-export const trackProductEvent = (event: ProductEvent, props: IProductEventProps = {}) => {
+// One user action can reach analytics twice (a kanban drop saves the fields, then moves the stage; a save right
+// after an autosave): the same event for the same record within this window is sent once.
+const REPEAT_WINDOW_MS = 5000;
+const sentAt = new Map<string, number>();
+
+const isRepeat = (key: string, now: number) => {
+	sentAt.forEach((time, sentKey) => {
+		if (now - time >= REPEAT_WINDOW_MS) sentAt.delete(sentKey);
+	});
+	if (sentAt.has(key)) return true;
+	sentAt.set(key, now);
+	return false;
+};
+
+export interface ITrackOptions {
+	/** The record the event is about: repeats of the event for it within a few seconds are sent once */
+	id?: unknown;
+}
+
+export const trackProductEvent = (event: ProductEvent, props: IProductEventProps = {}, { id }: ITrackOptions = {}) => {
 	try {
+		if (id !== undefined && id !== null && isRepeat(`${event}:${props.section}:${props.subsection}:${id}`, Date.now())) return;
 		window.uspacyAnalytics?.track(event, props);
 	} catch (e) {
 		// Analytics must never affect the product
 	}
 };
+
+// While the onboarding tour runs, the tasks shown are mocks, not real records
+export const isOnboardingTourActive = (state: { onboardingTour?: { status?: string } }) => state?.onboardingTour?.status === 'active';
 
 const CRM_SUBSECTIONS: Record<string, ProductSubsection> = {
 	leads: 'leads',
