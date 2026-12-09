@@ -1,6 +1,14 @@
+import { ICallsSummary } from '@uspacy/sdk/lib/models/crm-calls';
 import { IEntityAmount, IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { IErrors } from '@uspacy/sdk/lib/models/crm-errors';
 import { IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
+
+export interface EntityItemsSummary {
+	data?: ICallsSummary;
+	loading: boolean;
+	errorMessage?: IErrors;
+	requestId?: string;
+}
 
 export interface EntityItems extends IResponseWithMeta<IEntityData> {
 	loading: boolean;
@@ -10,6 +18,7 @@ export interface EntityItems extends IResponseWithMeta<IEntityData> {
 	createModalOpen?: boolean;
 	completeModalOpen?: boolean;
 	pendingNewItems?: IEntityData[];
+	summary?: EntityItemsSummary;
 	stages?: {
 		[key: string]: {
 			loading: boolean;
