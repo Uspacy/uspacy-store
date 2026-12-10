@@ -35,6 +35,10 @@ const crmRecord = (event: ProductEvent, entityCode: string, id?: unknown, extraP
 
 const isTask = (arg) => !arg?.type || arg.type === 'task';
 
+// The email editor saves the body and styles on its own (on load, on every change, on autosave): not a user edit
+const EDITOR_SYNC_FIELDS = ['body', 'style'];
+const isEditorSync = (data) => !!data && Object.keys(data).every((key) => EDITOR_SYNC_FIELDS.includes(key));
+
 const handlers: Record<string, Describe> = {
 	// CRM records: leads, deals, contacts, companies, activities, products, smart objects
 	'crm/items/createEntityItem': (arg) => crmRecord('record_created', arg?.entityCode),
@@ -79,7 +83,8 @@ const handlers: Record<string, Describe> = {
 
 	// Marketing
 	'marketing/templates/createEmailTemplate': () => record('record_created', { section: 'marketing', subsection: 'templates' }),
-	'marketing/templates/updateEmailTemplate': (arg) => record('record_updated', { section: 'marketing', subsection: 'templates' }, arg?.id),
+	'marketing/templates/updateEmailTemplate': (arg) =>
+		isEditorSync(arg?.data) ? null : record('record_updated', { section: 'marketing', subsection: 'templates' }, arg?.id),
 	'marketing/templates/massEditingEmailTemplates': (arg) =>
 		record('record_updated', {
 			section: 'marketing',
