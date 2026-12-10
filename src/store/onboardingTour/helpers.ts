@@ -1,4 +1,5 @@
-import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
+import { IEntityAmount, IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
+import { IFilterCurrenciesAmount } from '@uspacy/sdk/lib/models/crm-filters';
 import { ITask as IActivity } from '@uspacy/sdk/lib/models/crm-tasks';
 import { IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
@@ -59,3 +60,13 @@ export const findMockActivity = (mocks: IOnboardingTourMocks | null, id: number 
 
 export const getMockEntitiesByStage = (items: IEntityData[], stageId: number | string) =>
 	items.filter((item) => String(item.kanban_stage_id) === String(stageId));
+
+export const getMockCurrencyAmount = (items: IEntityData[], { field, currency }: IFilterCurrenciesAmount): IEntityAmount =>
+	items.reduce<IEntityAmount>(
+		(total, item) => {
+			const amount = item[field] as { value?: string | number; currency?: string } | undefined;
+			if (amount?.currency?.toLowerCase() !== currency?.toLowerCase()) return total;
+			return { ...total, value: total.value + (Number(amount.value) || 0), count: total.count + 1 };
+		},
+		{ field, currency, value: 0, count: 0 },
+	);

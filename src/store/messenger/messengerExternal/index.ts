@@ -19,7 +19,7 @@ import {
 	updateLastMessageInExternalChat,
 	updateUnreadCountAndMentionedByChatId,
 } from '../../../helpers/messenger';
-import { prepareOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
+import { finishOnboardingTour, pauseOnboardingTour, prepareOnboardingTour, resumeOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
 import { fetchAllExternalChats, fetchExternalChats, fetchExternalChatsPage } from './actions';
 import { IExternalChatsPagination, IState } from './types';
 
@@ -286,6 +286,9 @@ export const externalChatSlice = createSlice({
 	extraReducers: {
 		[prepareOnboardingTour.type]: resetExternalChats,
 		[stopOnboardingTour.type]: resetExternalChats,
+		[finishOnboardingTour.type]: resetExternalChats,
+		[pauseOnboardingTour.type]: resetExternalChats,
+		[resumeOnboardingTour.type]: resetExternalChats,
 		[fetchExternalChatsPage.pending.type]: (
 			state,
 			action: PayloadAction<unknown, string, { arg: { status: keyof typeof STATUS_TO_ENUM; cursor?: string } }>,

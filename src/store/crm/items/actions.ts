@@ -11,7 +11,14 @@ import { IField } from '@uspacy/sdk/lib/models/field';
 import { getActivitiesParams, getFilterParams } from '../../../helpers/filterFieldsArrs';
 import { normalizeCategories, normalizeProduct, normalizeProductForView } from '../../../helpers/normalizeProduct';
 import { updateOnboardingTourEntity } from '../../onboardingTour';
-import { emulateLoading, findMockEntity, getMockEntitiesByStage, getOnboardingTourMocks, toMockResponse } from '../../onboardingTour/helpers';
+import {
+	emulateLoading,
+	findMockEntity,
+	getMockCurrencyAmount,
+	getMockEntitiesByStage,
+	getOnboardingTourMocks,
+	toMockResponse,
+} from '../../onboardingTour/helpers';
 import { IOnboardingTourMocks } from '../../onboardingTour/types';
 import { IMoveCardsData } from './types';
 
@@ -479,6 +486,9 @@ export const getEntitiesCurrenciesAmount = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
+			const mockItems = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
+			if (mockItems) return emulateLoading(getMockCurrencyAmount(getMockEntitiesByStage(mockItems, stageId), currenciesParams));
+
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars, camelcase
 			const { table_fields, ...filtersParams } = filters;
 			const params = getFilterParams(filtersParams as IEntityFilters, fields || []) as IFilterCurrenciesAmount;

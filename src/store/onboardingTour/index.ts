@@ -3,7 +3,7 @@ import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
 
 import { findOnboardingTourStep, getAdjacentOnboardingTourStep, ONBOARDING_TOUR_STEPS } from './scenarios';
-import { IOnboardingTourMocks, IState, TOnboardingTourScenario, TSavedOnboardingChecklist } from './types';
+import { IOnboardingProgress, IOnboardingTourMocks, IState, TOnboardingGuideView, TOnboardingTourScenario } from './types';
 
 const initialState: IState = {
 	status: 'idle',
@@ -13,13 +13,17 @@ const initialState: IState = {
 		entities: {},
 		timelines: {},
 	},
-	checklist: {
-		scenario: null,
-		done: [],
-		hidden: false,
-		isOpen: false,
+	progress: {
+		checklistScenario: null,
+		doneItems: {},
+		passedScenarios: [],
+		isChecklistHidden: false,
+		language: null,
 	},
+	view: null,
 };
+
+const resetTour = ({ progress, view }: IState): IState => ({ ...initialState, progress, view });
 
 const onboardingTourReducer = createSlice({
 	name: 'onboardingTour',
@@ -29,12 +33,19 @@ const onboardingTourReducer = createSlice({
 			state.status = 'preparing';
 			state.scenario = action.payload;
 			state.stepId = ONBOARDING_TOUR_STEPS[action.payload][0].id;
+			state.view = null;
 		},
 		startOnboardingTour: (state, action: PayloadAction<IOnboardingTourMocks>) => {
 			state.status = 'active';
 			state.mocks = action.payload;
 		},
-		stopOnboardingTour: (state) => ({ ...initialState, checklist: state.checklist }),
+		stopOnboardingTour: resetTour,
+		pauseOnboardingTour: (state) => {
+			if (state.status !== 'idle') state.status = 'paused';
+		},
+		resumeOnboardingTour: (state) => {
+			if (state.status === 'paused') state.status = 'preparing';
+		},
 		goToOnboardingTourStep: (state, action: PayloadAction<string>) => {
 			if (findOnboardingTourStep(state.scenario, action.payload)) state.stepId = action.payload;
 		},
@@ -44,26 +55,44 @@ const onboardingTourReducer = createSlice({
 		prevOnboardingTourStep: (state) => {
 			state.stepId = getAdjacentOnboardingTourStep(state.scenario, state.stepId, -1)?.id ?? state.stepId;
 		},
-		startOnboardingChecklist: (state, action: PayloadAction<TOnboardingTourScenario>) => {
-			state.checklist = { ...initialState.checklist, scenario: action.payload };
+		finishOnboardingTour: (state, action: PayloadAction<TOnboardingGuideView | null>) => {
+			const { scenario, progress } = state;
+			if (!scenario) return;
+			const passedScenarios = progress.passedScenarios.includes(scenario) ? progress.passedScenarios : [...progress.passedScenarios, scenario];
+			return {
+				...initialState,
+				progress: { ...progress, checklistScenario: scenario, passedScenarios, isChecklistHidden: false },
+				view: action.payload,
+			};
 		},
-		restoreOnboardingChecklist: (state, action: PayloadAction<TSavedOnboardingChecklist | null>) => {
-			state.checklist = { ...initialState.checklist, ...action.payload };
+		setOnboardingChecklist: (state, action: PayloadAction<TOnboardingTourScenario>) => {
+			state.progress.checklistScenario = action.payload;
+			state.progress.isChecklistHidden = false;
 		},
-		openOnboardingChecklist: (state, action: PayloadAction<TOnboardingTourScenario | undefined>) => {
-			if (action.payload && action.payload !== state.checklist.scenario)
-				state.checklist = { ...initialState.checklist, scenario: action.payload };
-			state.checklist.isOpen = true;
+		restoreOnboardingProgress: (state, action: PayloadAction<Partial<IOnboardingProgress>>) => {
+			state.progress = { ...initialState.progress, ...action.payload };
 		},
-		closeOnboardingChecklist: (state) => {
-			state.checklist.isOpen = false;
+		openOnboardingView: (state, action: PayloadAction<TOnboardingGuideView>) => {
+			state.view = action.payload;
 		},
-		hideOnboardingChecklist: (state) => {
-			state.checklist.hidden = true;
+		closeOnboardingView: (state) => {
+			state.view = null;
 		},
 		toggleOnboardingChecklistItem: (state, action: PayloadAction<string>) => {
-			const { done } = state.checklist;
-			state.checklist.done = done.includes(action.payload) ? done.filter((id) => id !== action.payload) : [...done, action.payload];
+			const { checklistScenario, doneItems } = state.progress;
+			if (!checklistScenario) return;
+			const done = doneItems[checklistScenario] || [];
+			doneItems[checklistScenario] = done.includes(action.payload) ? done.filter((id) => id !== action.payload) : [...done, action.payload];
+		},
+		completeOnboardingChecklist: (state) => {
+			state.progress.isChecklistHidden = true;
+			state.view = 'done';
+		},
+		hideOnboardingChecklist: (state) => {
+			state.progress.isChecklistHidden = true;
+		},
+		setOnboardingLanguage: (state, action: PayloadAction<string | null>) => {
+			state.progress.language = action.payload;
 		},
 		updateOnboardingTourEntity: (state, action: PayloadAction<{ entityCode: string; data: Partial<IEntityData> & Pick<IEntityData, 'id'> }>) => {
 			const { entityCode, data } = action.payload;
@@ -81,15 +110,20 @@ export const {
 	prepareOnboardingTour,
 	startOnboardingTour,
 	stopOnboardingTour,
+	pauseOnboardingTour,
+	resumeOnboardingTour,
 	goToOnboardingTourStep,
 	nextOnboardingTourStep,
 	prevOnboardingTourStep,
-	startOnboardingChecklist,
-	restoreOnboardingChecklist,
-	openOnboardingChecklist,
-	closeOnboardingChecklist,
-	hideOnboardingChecklist,
+	finishOnboardingTour,
+	setOnboardingChecklist,
+	restoreOnboardingProgress,
+	openOnboardingView,
+	closeOnboardingView,
 	toggleOnboardingChecklistItem,
+	completeOnboardingChecklist,
+	hideOnboardingChecklist,
+	setOnboardingLanguage,
 	updateOnboardingTourEntity,
 	updateOnboardingTourTask,
 } = onboardingTourReducer.actions;

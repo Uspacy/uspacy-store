@@ -1,19 +1,37 @@
+import { IDrawerNavItem } from '../drawers/types';
+import { ONBOARDING_TOUR_DEMO_IDS } from './const';
 import { IOnboardingTourStep, TOnboardingTourScenario } from './types';
+
+const DEMO_DEAL_CARD: IDrawerNavItem = {
+	id: `deals-${ONBOARDING_TOUR_DEMO_IDS.deal}`,
+	service: 'crm',
+	entityCode: 'deals',
+	entityId: ONBOARDING_TOUR_DEMO_IDS.deal,
+	mode: 'view',
+};
+
+const DEMO_TASK_CARD: IDrawerNavItem = {
+	id: `task-${ONBOARDING_TOUR_DEMO_IDS.task}`,
+	service: 'task',
+	entityCode: 'task',
+	entityId: ONBOARDING_TOUR_DEMO_IDS.task,
+	mode: 'view',
+};
 
 export const ONBOARDING_TOUR_STEPS: Record<TOnboardingTourScenario, IOnboardingTourStep[]> = {
 	salesAndClients: [
 		{ id: 'intro', view: 'modal' },
 		{ id: 'crmMenu', view: 'anchored', targets: ['[data-nav-item-code="crmAndSales"]'] },
-		{ id: 'leads', view: 'anchored', path: '/crm/leads', targets: ['a[href="/crm/leads/990000001"]'] },
+		{ id: 'leads', view: 'anchored', path: '/crm/leads', targets: ['[data-onboarding="crm-item"]'] },
+		{ id: 'dealsKanban', view: 'anchored', path: '/crm/deals?toggleDealsView=kanban', targets: ['[data-onboarding="crm-view-toggles"]'] },
+		{ id: 'deal', view: 'corner', path: '/crm/deals?toggleDealsView=kanban', card: DEMO_DEAL_CARD },
 		{
-			id: 'dealsKanban',
+			id: 'dealActivity',
 			view: 'anchored',
 			path: '/crm/deals?toggleDealsView=kanban',
-			reload: true,
-			targets: ['[data-onboarding="crm-view-toggles"]'],
+			card: DEMO_DEAL_CARD,
+			targets: ['[data-onboarding="timeline-item"]'],
 		},
-		{ id: 'deal', view: 'corner', path: '/crm/deals/990000002', reload: true },
-		{ id: 'dealActivity', view: 'anchored', path: '/crm/deals/990000002', reload: true, targets: ['[data-timeline-item-id="990000005"]'] },
 		{ id: 'calendar', view: 'corner', path: '/crm/tasks?toggleTasksView=calendar', targets: ['[data-onboarding="activities-calendar"]'] },
 		{ id: 'communications', view: 'corner', path: '/chat/?tab=externalLines' },
 		{ id: 'finish', view: 'modal', path: '/' },
@@ -24,11 +42,10 @@ export const ONBOARDING_TOUR_STEPS: Record<TOnboardingTourScenario, IOnboardingT
 			id: 'tasksList',
 			view: 'anchored',
 			path: '/tasks/?tasksView=list',
-			reload: true,
-			targets: ['a[href^="/tasks/990000007"]', '[data-onboarding="tasks-create-button"]'],
+			targets: ['[data-onboarding="task-item"]', '[data-onboarding="tasks-create-button"]'],
 		},
-		{ id: 'tasksKanban', view: 'anchored', path: '/tasks/?tasksView=kanban', reload: true, targets: ['[data-onboarding="tasks-view-toggles"]'] },
-		{ id: 'task', view: 'corner', path: '/tasks/990000007', reload: true },
+		{ id: 'tasksKanban', view: 'anchored', path: '/tasks/?tasksView=kanban', targets: ['[data-onboarding="tasks-view-toggles"]'] },
+		{ id: 'task', view: 'corner', path: '/tasks/?tasksView=kanban', card: DEMO_TASK_CARD },
 		{ id: 'inviteColleagues', view: 'anchored', path: '/company/employees/', targets: ['[data-onboarding="employees-invite-button"]'] },
 		{ id: 'teamChat', view: 'anchored', path: '/chat/?tab=internalChat', targets: ['[data-onboarding="chat-list"]'] },
 		{ id: 'finish', view: 'modal', path: '/' },
@@ -40,16 +57,16 @@ export const ONBOARDING_TOUR_STEPS: Record<TOnboardingTourScenario, IOnboardingT
 			id: 'siteChat',
 			view: 'anchored',
 			path: '/chat/widgets/',
-			targets: ['[data-id="990000009"] [data-field="nameCanal"]', '[data-onboarding="widgets-create-button"]'],
+			targets: ['[data-onboarding="widget-item"]', '[data-onboarding="widgets-create-button"]'],
 		},
 		{
 			id: 'forms',
 			view: 'anchored',
 			path: '/chat/forms/',
-			targets: ['a[href="/chat/forms/990000010"]', '[data-onboarding="forms-create-button"]'],
+			targets: ['[data-onboarding="form-item"]', '[data-onboarding="forms-create-button"]'],
 		},
 		{ id: 'mail', view: 'anchored', path: '/chat/?tab=mail&connectMailbox=true', targets: ['[data-onboarding="email-section"]'] },
-		{ id: 'telephony', view: 'anchored', path: '/marketplace/?category=telephony', targets: ['.MuiSelect-select'] },
+		{ id: 'telephony', view: 'anchored', path: '/marketplace/?category=telephony', targets: ['[data-onboarding="marketplace-category"]'] },
 		{ id: 'finish', view: 'modal', path: '/' },
 	],
 };
