@@ -22,7 +22,7 @@ export const ONBOARDING_TOUR_STEPS: Record<TOnboardingTourScenario, IOnboardingT
 	salesAndClients: [
 		{ id: 'intro', view: 'modal' },
 		{ id: 'crmMenu', view: 'anchored', targets: ['[data-nav-item-code="crmAndSales"]'] },
-		{ id: 'leads', view: 'anchored', path: '/crm/leads', targets: ['[data-onboarding="crm-item"]'] },
+		{ id: 'leads', view: 'anchored', align: 'start', path: '/crm/leads', targets: ['[data-onboarding="crm-item"]'] },
 		{ id: 'dealsKanban', view: 'anchored', path: '/crm/deals?toggleDealsView=kanban', targets: ['[data-onboarding="crm-view-toggles"]'] },
 		{ id: 'deal', view: 'corner', path: '/crm/deals?toggleDealsView=kanban', card: DEMO_DEAL_CARD },
 		{
