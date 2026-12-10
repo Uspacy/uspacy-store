@@ -1,3 +1,4 @@
+import { IComment } from '@uspacy/sdk/lib/models/comment';
 import { IEntityCardResponse } from '@uspacy/sdk/lib/models/crm-card';
 import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ITask as IActivity } from '@uspacy/sdk/lib/models/crm-tasks';
@@ -7,9 +8,11 @@ import { IChat, ICreateWidgetData, IExternalChatStatus, IMessage } from '@uspacy
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
 import { IUser } from '@uspacy/sdk/lib/models/user';
 
+import { IDrawerNavItem } from '../drawers/types';
+
 export type TOnboardingTourScenario = 'salesAndClients' | 'communications' | 'teamWork';
 
-export type TOnboardingTourStatus = 'idle' | 'preparing' | 'active';
+export type TOnboardingTourStatus = 'idle' | 'preparing' | 'active' | 'paused';
 
 export type TOnboardingTourStepView = 'modal' | 'anchored' | 'corner';
 
@@ -17,7 +20,7 @@ export interface IOnboardingTourStep {
 	id: string;
 	view: TOnboardingTourStepView;
 	path?: string;
-	reload?: boolean;
+	card?: IDrawerNavItem;
 	targets?: string[];
 }
 
@@ -26,6 +29,7 @@ export interface IOnboardingTourMocks {
 	timelines: Record<string, IEntityCardResponse['timeline']>;
 	activities?: IActivity[];
 	tasks?: ITask[];
+	comments?: Record<string, IComment[]>;
 	widgets?: ICreateWidgetData[];
 	forms?: IForm[];
 	chats?: IChat[];
@@ -35,19 +39,21 @@ export interface IOnboardingTourMocks {
 	users?: IUser[];
 }
 
-export interface IOnboardingChecklist {
-	scenario: TOnboardingTourScenario | null;
-	done: string[];
-	hidden: boolean;
-	isOpen: boolean;
-}
+export type TOnboardingGuideView = 'checklist' | 'done' | 'picker';
 
-export type TSavedOnboardingChecklist = Omit<IOnboardingChecklist, 'isOpen'>;
+export interface IOnboardingProgress {
+	checklistScenario: TOnboardingTourScenario | null;
+	doneItems: Partial<Record<TOnboardingTourScenario, string[]>>;
+	passedScenarios: TOnboardingTourScenario[];
+	isChecklistHidden: boolean;
+	language: string | null;
+}
 
 export interface IState {
 	status: TOnboardingTourStatus;
 	scenario: TOnboardingTourScenario | null;
 	stepId: string | null;
 	mocks: IOnboardingTourMocks;
-	checklist: IOnboardingChecklist;
+	progress: IOnboardingProgress;
+	view: TOnboardingGuideView | null;
 }
