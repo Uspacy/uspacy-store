@@ -85,10 +85,40 @@ export const readLastMessageInChat = (chats: IChat[], message: IMessage, userId:
 		return chat;
 	});
 
-export const readLastMessagesInChat = (chats: IChat[], items: { id: string; readBy: number[] }[], chatId: string, profile: IUser) =>
+/** Who read the messages of a READ_MESSAGES event, and the reader's counters recomputed by the server after the read. */
+export interface IMessagesReader {
+	userId?: number;
+	unreadCount?: number;
+	unreadMentions?: string[];
+}
+
+export const readLastMessagesInChat = (
+	chats: IChat[],
+	items: { id: string; readBy: number[] }[],
+	chatId: string,
+	profile: IUser,
+	reader: IMessagesReader = {},
+) =>
 	chats.map((chat) => {
 		if (chat.id === chatId) {
 			const info = items.find(({ id }) => id === chat.lastMessage?.id);
+			const isReadByOther = reader.userId !== undefined && reader.userId !== profile.authUserId;
+			// the event goes to every member of the chat, and readBy lists everyone who read a message: someone else's read
+			// of messages I had read earlier lowered my counter, so only the read marks are updated
+			if (isReadByOther) {
+				return info ? { ...chat, lastMessage: { ...chat.lastMessage, readBy: info.readBy } } : chat;
+			}
+			// my read in another tab or app: the server's counters are taken as is instead of subtracting the read messages,
+			// some of which could have been read before
+			if (reader.userId !== undefined && reader.unreadCount !== undefined) {
+				return {
+					...chat,
+					unreadCount: reader.unreadCount,
+					unreadMentions: reader.unreadMentions ?? chat.unreadMentions,
+					...(info && { lastMessage: { ...chat.lastMessage, readBy: info.readBy } }),
+				};
+			}
+			// an old backend doesn't name the reader
 			if (info) {
 				return {
 					...chat,
