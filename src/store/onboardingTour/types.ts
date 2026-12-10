@@ -16,9 +16,12 @@ export type TOnboardingTourStatus = 'idle' | 'preparing' | 'active' | 'paused';
 
 export type TOnboardingTourStepView = 'modal' | 'anchored' | 'corner';
 
+export type TOnboardingTourStepAlign = 'center' | 'start';
+
 export interface IOnboardingTourStep {
 	id: string;
 	view: TOnboardingTourStepView;
+	align?: TOnboardingTourStepAlign;
 	path?: string;
 	card?: IDrawerNavItem;
 	targets?: string[];
