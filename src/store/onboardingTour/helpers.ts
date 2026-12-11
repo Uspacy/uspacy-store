@@ -65,7 +65,7 @@ export const getMockCurrencyAmount = (items: IEntityData[], { field, currency }:
 	items.reduce<IEntityAmount>(
 		(total, item) => {
 			const amount = item[field] as { value?: string | number; currency?: string } | undefined;
-			if (amount?.currency?.toLowerCase() !== currency?.toLowerCase()) return total;
+			if (!amount || amount.currency?.toLowerCase() !== currency?.toLowerCase()) return total;
 			return { ...total, value: total.value + (Number(amount.value) || 0), count: total.count + 1 };
 		},
 		{ field, currency, value: 0, count: 0 },
