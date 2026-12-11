@@ -2,7 +2,13 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
 
-import { findOnboardingTourStep, getAdjacentOnboardingTourStep, ONBOARDING_TOUR_STEPS } from './scenarios';
+import {
+	findOnboardingTourStep,
+	getAdjacentOnboardingTourStep,
+	getOnboardingChecklistDoneItems,
+	ONBOARDING_SHARED_CHECKLIST_ITEMS,
+	ONBOARDING_TOUR_STEPS,
+} from './scenarios';
 import { IOnboardingProgress, IOnboardingTourMocks, IState, TOnboardingGuideView, TOnboardingTourScenario } from './types';
 
 const initialState: IState = {
@@ -17,6 +23,7 @@ const initialState: IState = {
 		checklistScenario: null,
 		doneItems: {},
 		passedScenarios: [],
+		tourSteps: {},
 		isChecklistHidden: false,
 		language: null,
 	},
@@ -24,6 +31,15 @@ const initialState: IState = {
 };
 
 const resetTour = ({ progress, view }: IState): IState => ({ ...initialState, progress, view });
+
+const withTourStep = ({ progress, scenario, stepId }: IState): IOnboardingProgress =>
+	scenario && stepId ? { ...progress, tourSteps: { ...progress.tourSteps, [scenario]: stepId } } : progress;
+
+const withoutTourStep = (tourSteps: IOnboardingProgress['tourSteps'], scenario: TOnboardingTourScenario) =>
+	(Object.keys(tourSteps) as TOnboardingTourScenario[]).reduce<IOnboardingProgress['tourSteps']>(
+		(steps, key) => (key === scenario ? steps : { ...steps, [key]: tourSteps[key] }),
+		{},
+	);
 
 const onboardingTourReducer = createSlice({
 	name: 'onboardingTour',
@@ -34,26 +50,33 @@ const onboardingTourReducer = createSlice({
 			state.scenario = action.payload;
 			state.stepId = ONBOARDING_TOUR_STEPS[action.payload][0].id;
 			state.view = null;
+			state.progress = withTourStep(state);
 		},
 		startOnboardingTour: (state, action: PayloadAction<IOnboardingTourMocks>) => {
 			state.status = 'active';
 			state.mocks = action.payload;
 		},
-		stopOnboardingTour: resetTour,
+		stopOnboardingTour: (state) => resetTour({ ...state, progress: withTourStep(state) }),
 		pauseOnboardingTour: (state) => {
-			if (state.status !== 'idle') state.status = 'paused';
+			if (state.status === 'idle') return;
+			state.status = 'paused';
+			state.progress = withTourStep(state);
 		},
 		resumeOnboardingTour: (state) => {
 			if (state.status === 'paused') state.status = 'preparing';
 		},
 		goToOnboardingTourStep: (state, action: PayloadAction<string>) => {
-			if (findOnboardingTourStep(state.scenario, action.payload)) state.stepId = action.payload;
+			if (!findOnboardingTourStep(state.scenario, action.payload)) return;
+			state.stepId = action.payload;
+			state.progress = withTourStep(state);
 		},
 		nextOnboardingTourStep: (state) => {
 			state.stepId = getAdjacentOnboardingTourStep(state.scenario, state.stepId, 1)?.id ?? state.stepId;
+			state.progress = withTourStep(state);
 		},
 		prevOnboardingTourStep: (state) => {
 			state.stepId = getAdjacentOnboardingTourStep(state.scenario, state.stepId, -1)?.id ?? state.stepId;
+			state.progress = withTourStep(state);
 		},
 		finishOnboardingTour: (state, action: PayloadAction<TOnboardingGuideView | null>) => {
 			const { scenario, progress } = state;
@@ -61,7 +84,13 @@ const onboardingTourReducer = createSlice({
 			const passedScenarios = progress.passedScenarios.includes(scenario) ? progress.passedScenarios : [...progress.passedScenarios, scenario];
 			return {
 				...initialState,
-				progress: { ...progress, checklistScenario: scenario, passedScenarios, isChecklistHidden: false },
+				progress: {
+					...progress,
+					checklistScenario: scenario,
+					passedScenarios,
+					tourSteps: withoutTourStep(progress.tourSteps, scenario),
+					isChecklistHidden: false,
+				},
 				view: action.payload,
 			};
 		},
@@ -80,9 +109,18 @@ const onboardingTourReducer = createSlice({
 		},
 		toggleOnboardingChecklistItem: (state, action: PayloadAction<string>) => {
 			const { checklistScenario, doneItems } = state.progress;
+			const itemId = action.payload;
 			if (!checklistScenario) return;
-			const done = doneItems[checklistScenario] || [];
-			doneItems[checklistScenario] = done.includes(action.payload) ? done.filter((id) => id !== action.payload) : [...done, action.payload];
+			if (!getOnboardingChecklistDoneItems(state.progress, checklistScenario).includes(itemId)) {
+				doneItems[checklistScenario] = [...(doneItems[checklistScenario] || []), itemId];
+				return;
+			}
+			const scenarios = ONBOARDING_SHARED_CHECKLIST_ITEMS.includes(itemId)
+				? (Object.keys(doneItems) as TOnboardingTourScenario[])
+				: [checklistScenario];
+			scenarios.forEach((scenario) => {
+				doneItems[scenario] = doneItems[scenario]?.filter((id) => id !== itemId);
+			});
 		},
 		completeOnboardingChecklist: (state) => {
 			state.progress.isChecklistHidden = true;

@@ -48,6 +48,7 @@ export interface IOnboardingProgress {
 	checklistScenario: TOnboardingTourScenario | null;
 	doneItems: Partial<Record<TOnboardingTourScenario, string[]>>;
 	passedScenarios: TOnboardingTourScenario[];
+	tourSteps: Partial<Record<TOnboardingTourScenario, string>>;
 	isChecklistHidden: boolean;
 	language: string | null;
 }

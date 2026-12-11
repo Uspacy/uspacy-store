@@ -1,6 +1,6 @@
 import { IDrawerNavItem } from '../drawers/types';
 import { ONBOARDING_TOUR_DEMO_IDS } from './const';
-import { IOnboardingTourStep, TOnboardingTourScenario } from './types';
+import { IOnboardingProgress, IOnboardingTourStep, TOnboardingTourScenario } from './types';
 
 const DEMO_DEAL_CARD: IDrawerNavItem = {
 	id: `deals-${ONBOARDING_TOUR_DEMO_IDS.deal}`,
@@ -33,7 +33,7 @@ export const ONBOARDING_TOUR_STEPS: Record<TOnboardingTourScenario, IOnboardingT
 			targets: ['[data-onboarding="timeline-item"]'],
 		},
 		{ id: 'calendar', view: 'corner', path: '/crm/tasks?toggleTasksView=calendar', targets: ['[data-onboarding="activities-calendar"]'] },
-		{ id: 'communications', view: 'corner', path: '/chat/?tab=externalLines' },
+		{ id: 'communications', view: 'anchored', path: '/chat/?tab=externalLines', targets: ['[data-onboarding="chat-list"]'] },
 		{ id: 'finish', view: 'modal', path: '/' },
 	],
 	teamWork: [
@@ -75,6 +75,13 @@ export const ONBOARDING_CHECKLIST_ITEMS: Record<TOnboardingTourScenario, string[
 	salesAndClients: ['addClients', 'setupStages', 'createDeal', 'planActivity', 'connectChannels', 'inviteColleagues', 'demoMode'],
 	teamWork: ['addTasks', 'inviteColleagues', 'setupBoard', 'startChat', 'writePost', 'demoMode'],
 	communications: ['connectChannel', 'addWidget', 'createForm', 'connectMail', 'connectTelephony', 'inviteColleagues', 'demoMode'],
+};
+
+export const ONBOARDING_SHARED_CHECKLIST_ITEMS = ['inviteColleagues', 'demoMode'];
+
+export const getOnboardingChecklistDoneItems = ({ doneItems }: Pick<IOnboardingProgress, 'doneItems'>, scenario: TOnboardingTourScenario) => {
+	const sharedDoneItems = ONBOARDING_SHARED_CHECKLIST_ITEMS.filter((itemId) => Object.values(doneItems).some((items) => items?.includes(itemId)));
+	return ONBOARDING_CHECKLIST_ITEMS[scenario].filter((itemId) => doneItems[scenario]?.includes(itemId) || sharedDoneItems.includes(itemId));
 };
 
 export const findOnboardingTourStep = (scenario: TOnboardingTourScenario | null, stepId: string | null) =>
