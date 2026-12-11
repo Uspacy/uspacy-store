@@ -70,3 +70,11 @@ export const getMockCurrencyAmount = (items: IEntityData[], { field, currency }:
 		},
 		{ field, currency, value: 0, count: 0 },
 	);
+
+const MOCK_AMOUNT_FIELDS: Record<string, string> = { deals: 'amount_of_the_deal', payments: 'amount' };
+
+export const getMockStageAmount = (items: IEntityData[], entityCode: string): IEntityAmount => {
+	const field = MOCK_AMOUNT_FIELDS[entityCode] || 'object_amount';
+	const currency = items.map((item) => (item[field] as { currency?: string } | undefined)?.currency).find(Boolean);
+	return getMockCurrencyAmount(items, { field, currency });
+};
