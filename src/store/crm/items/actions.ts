@@ -16,6 +16,7 @@ import {
 	findMockEntity,
 	getMockCurrencyAmount,
 	getMockEntitiesByStage,
+	getMockStageAmount,
 	getOnboardingTourMocks,
 	toMockResponse,
 } from '../../onboardingTour/helpers';
@@ -450,8 +451,9 @@ export const fetchKanbanBoard = createAsyncThunk(
 				const mockItems = placeMockItemsOnBoard(thunkAPI, entityCode, mocks, stageIds);
 				return emulateLoading({
 					stages: stageIds.reduce((acc, stageId) => {
-						const { data, meta } = toMockResponse(getMockEntitiesByStage(mockItems, stageId));
-						return { ...acc, [stageId]: { data, meta, amount: null } };
+						const stageItems = getMockEntitiesByStage(mockItems, stageId);
+						const { data, meta } = toMockResponse(stageItems);
+						return { ...acc, [stageId]: { data, meta, amount: getMockStageAmount(stageItems, entityCode) } };
 					}, {}),
 				});
 			}
