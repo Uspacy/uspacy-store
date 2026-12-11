@@ -22,6 +22,7 @@ import {
 	sortChats,
 	updateUnreadCountAndMentionedByChatId,
 } from '../../../helpers/messenger';
+import { finishOnboardingTour, pauseOnboardingTour, prepareOnboardingTour, resumeOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
 import {
 	createChatNote,
 	createQuickAnswer,
@@ -39,6 +40,11 @@ import {
 	updateUserSettings,
 } from './actions';
 import { IState } from './types';
+
+const resetChats = (state: IState) => {
+	state.chats.items = [];
+	state.chats.loading = true;
+};
 
 const initialState: IState = {
 	chats: {
@@ -646,6 +652,11 @@ export const chatSlice = createSlice({
 		},
 	},
 	extraReducers: {
+		[prepareOnboardingTour.type]: resetChats,
+		[stopOnboardingTour.type]: resetChats,
+		[finishOnboardingTour.type]: resetChats,
+		[pauseOnboardingTour.type]: resetChats,
+		[resumeOnboardingTour.type]: resetChats,
 		[fetchChats.fulfilled.type]: (state, action: PayloadAction<IChat[]>) => {
 			state.chats.loading = false;
 			state.chats.items = action.payload;

@@ -7,12 +7,30 @@ import { updateTaskStatusActionType } from '@uspacy/sdk/lib/services/TasksServic
 import { IMassActions } from '@uspacy/sdk/lib/services/TasksService/dto/mass-actions.dto';
 
 import { transformKeysToCaseByType } from '../../helpers/objectsUtilities';
+import { updateOnboardingTourTask } from '../onboardingTour';
+import { emulateLoading, findMockTask, getOnboardingTourMocks, toMockResponse } from '../onboardingTour/helpers';
 import { ICreateTaskPayload, IDeleteTaskPayload, IMoveCardsData } from './types';
+
+const MOCK_STATUS_BY_ACTION: Partial<Record<updateTaskStatusActionType, string>> = {
+	start: 'inWork',
+	stop: 'stopped',
+	ready: 'ready',
+	restart: 'scheduled',
+};
+
+const getMockTasksByStage = (tasks: ITask[], stageId?: number, stagesIds?: number[]) => {
+	const hasKnownStage = tasks.some((task) => stagesIds?.some((id) => String(id) === String(task.kanbanStageId)));
+	if (hasKnownStage) return tasks.filter((task) => String(task.kanbanStageId) === String(stageId));
+	return String(stagesIds?.[0]) === String(stageId) ? tasks : [];
+};
 
 export const getTasks = createAsyncThunk(
 	'tasks/getTasks',
 	async ({ params, withoutResponsible, signal }: { params: ITasksParams; withoutResponsible?: boolean; signal?: AbortSignal }, thunkAPI) => {
 		try {
+			const mockTasks = (await getOnboardingTourMocks(thunkAPI.getState))?.tasks;
+			if (mockTasks) return emulateLoading(toMockResponse(mockTasks, params?.page));
+
 			const res = await uspacySdk.tasksService.getTasks(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
@@ -67,6 +85,9 @@ export const getHierarchies = createAsyncThunk(
 	'tasks/getHierarchies',
 	async ({ params, withoutResponsible, signal }: { params: ITasksParams; withoutResponsible?: boolean; signal?: AbortSignal }, thunkAPI) => {
 		try {
+			const mockTasks = (await getOnboardingTourMocks(thunkAPI.getState))?.tasks;
+			if (mockTasks) return emulateLoading(toMockResponse(mockTasks, params?.page));
+
 			const res = await uspacySdk.tasksService.getHierarchies(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
@@ -87,6 +108,8 @@ export const getTasksItemsByStage = createAsyncThunk(
 		{
 			filters,
 			signal,
+			stageId,
+			stagesIds,
 		}: {
 			filters: Omit<ITasksParams, 'openDatePicker'>;
 			entityCode?: string;
@@ -94,9 +117,12 @@ export const getTasksItemsByStage = createAsyncThunk(
 			signal?: AbortSignal;
 			stagesIds?: number[];
 		},
-		{ rejectWithValue },
+		{ rejectWithValue, getState },
 	) => {
 		try {
+			const mockTasks = (await getOnboardingTourMocks(getState))?.tasks;
+			if (mockTasks) return emulateLoading(toMockResponse(getMockTasksByStage(mockTasks, stageId, stagesIds), filters?.page));
+
 			const res = await uspacySdk.tasksService.getTasks(filters);
 			return res.data;
 		} catch (e) {
@@ -110,6 +136,18 @@ export const getTasksItemsByStage = createAsyncThunk(
 		}
 	},
 );
+
+export const fetchTask = createAsyncThunk('tasks/fetchTask', async (id: string, { rejectWithValue, getState }) => {
+	try {
+		const mockTask = findMockTask(await getOnboardingTourMocks(getState), id);
+		if (mockTask) return emulateLoading(mockTask);
+
+		const res = await uspacySdk.tasksService.getTask(id);
+		return res?.data;
+	} catch (e) {
+		return rejectWithValue(e);
+	}
+});
 
 export const createTask = createAsyncThunk(
 	'tasks/createTask',
@@ -137,8 +175,18 @@ export const replicateTask = createAsyncThunk(
 
 export const updateTask = createAsyncThunk(
 	'tasks/updateTask',
-	async ({ type, id, data }: { type: taskType; id: string; data: Partial<ITask>; entityCode?: string; stageId?: number }, { rejectWithValue }) => {
+	async (
+		{ type, id, data }: { type: taskType; id: string; data: Partial<ITask>; entityCode?: string; stageId?: number },
+		{ rejectWithValue, getState, dispatch },
+	) => {
 		try {
+			const mockTask = findMockTask(await getOnboardingTourMocks(getState), id);
+			if (mockTask) {
+				const updated = { ...mockTask, ...data, id: mockTask.id };
+				dispatch(updateOnboardingTourTask(updated));
+				return emulateLoading(updated);
+			}
+
 			const res = await uspacySdk.tasksService.updateTask(id, data, type);
 			return res.data;
 		} catch (e) {
@@ -149,8 +197,18 @@ export const updateTask = createAsyncThunk(
 
 export const updateTaskStatus = createAsyncThunk(
 	'tasks/updateTaskStatus',
-	async ({ id, action }: { id: string; action: updateTaskStatusActionType; entityCode?: string; stageId?: number }, { rejectWithValue }) => {
+	async (
+		{ id, action }: { id: string; action: updateTaskStatusActionType; entityCode?: string; stageId?: number },
+		{ rejectWithValue, getState, dispatch },
+	) => {
 		try {
+			const mockTask = findMockTask(await getOnboardingTourMocks(getState), id);
+			if (mockTask) {
+				const updated = { ...mockTask, status: MOCK_STATUS_BY_ACTION[action] || mockTask.status };
+				dispatch(updateOnboardingTourTask(updated));
+				return emulateLoading(updated);
+			}
+
 			const res = await uspacySdk.tasksService.updateTaskStatus(id, action);
 			return res.data;
 		} catch (e) {
@@ -288,8 +346,14 @@ export const deleteTasksField = createAsyncThunk('tasks/deleteTasksField', async
 
 export const moveTaskFromStageToStage = createAsyncThunk(
 	'tasks/moveTaskFromStageToStage',
-	async ({ taskId, prevTaskId, stageId }: IMoveCardsData, { rejectWithValue }) => {
+	async ({ taskId, prevTaskId, stageId }: IMoveCardsData, { rejectWithValue, getState, dispatch }) => {
 		try {
+			const mockTask = findMockTask(await getOnboardingTourMocks(getState), taskId);
+			if (mockTask) {
+				dispatch(updateOnboardingTourTask({ id: mockTask.id, kanbanStageId: String(stageId) }));
+				return emulateLoading({ data: { ...mockTask, kanbanStageId: String(stageId) } });
+			}
+
 			return await uspacySdk.tasksStagesService.moveTaskFromStageToStage(taskId, prevTaskId, stageId);
 		} catch (e) {
 			return rejectWithValue(e);
