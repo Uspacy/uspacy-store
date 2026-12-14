@@ -5,6 +5,7 @@ import { IEmailBox, IEmailBoxesFiltersParams } from '@uspacy/sdk/lib/models/emai
 import { ICreateLetterPayload } from '@uspacy/sdk/lib/services/EmailService/create-email.dto';
 import { ISignaturePayload } from '@uspacy/sdk/lib/services/EmailService/signature.dto';
 
+import { emulateLoading, getOnboardingTourMocks } from '../onboardingTour/helpers';
 import { IEmailMassActionsResponse, ILettersParams, IUpdateEmailBoxPayload } from './types';
 
 export const getEmailsBoxes = createAsyncThunk('email/getEmailsBoxes', async (_, thunkAPI) => {
@@ -87,6 +88,9 @@ export const removeEmailBox = createAsyncThunk('email/removeEmailBox', async (id
 
 export const getEmailFolders = createAsyncThunk('email/getEmailFolders', async (_, thunkAPI) => {
 	try {
+		const mockFolders = (await getOnboardingTourMocks(thunkAPI.getState))?.emailFolders;
+		if (mockFolders) return emulateLoading(mockFolders);
+
 		const res = await uspacySdk.emailService.getEmailFolders();
 		return res.data;
 	} catch (e) {
