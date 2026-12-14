@@ -57,11 +57,14 @@ export const usersSlice = createSlice({
 		},
 		updateUserPresence: (state, action: PayloadAction<{ userId: number; lastSeen?: number }>) => {
 			const { userId, lastSeen } = action.payload;
-			state.data = state.data.map((user) => {
-				if (user?.authUserId === userId) {
-					return { ...user, isOnline: !lastSeen, lastSeenAt: lastSeen ? Math.floor(lastSeen / 1000) : null };
+			const isOnline = !lastSeen;
+			const lastSeenAt = lastSeen ? Math.floor(lastSeen / 1000) : null;
+			// only a user whose presence really changed is replaced: a new users list on every presence event
+			// re-rendered every component that shows users
+			state.data.forEach((user, index) => {
+				if (user?.authUserId === userId && (user.isOnline !== isOnline || user.lastSeenAt !== lastSeenAt)) {
+					state.data[index] = { ...user, isOnline, lastSeenAt };
 				}
-				return user;
 			});
 		},
 		updateUserStatus: (state, action: PayloadAction<{ userId: number; status: IUserStatus | null }>) => {
@@ -484,12 +487,12 @@ export const usersSlice = createSlice({
 		[getUsersOnlineStatuses.fulfilled.type]: (state, action: PayloadAction<IUserOnlineStatuses>) => {
 			state.loadingOnlineStatuses = false;
 			state.errorLoadingOnlineStatuses = null;
-			state.data = state.data.map((user) => {
-				return {
-					...user,
-					isOnline: action?.payload?.[user?.id]?.isOnline || false,
-					lastSeenAt: action?.payload?.[user?.id]?.lastSeenAt || null,
-				};
+			state.data.forEach((user, index) => {
+				const isOnline = action?.payload?.[user?.id]?.isOnline || false;
+				const lastSeenAt = action?.payload?.[user?.id]?.lastSeenAt || null;
+				// unchanged users are kept: the statuses are refetched on every return to the tab
+				if (user && user.isOnline === isOnline && user.lastSeenAt === lastSeenAt) return;
+				state.data[index] = { ...user, isOnline, lastSeenAt };
 			});
 		},
 		[getUsersOnlineStatuses.pending.type]: (state) => {
