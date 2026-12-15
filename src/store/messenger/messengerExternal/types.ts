@@ -1,3 +1,4 @@
+import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ICrmConnectEntity, IExternalChatsItems, IExternalChatStatus } from '@uspacy/sdk/lib/models/messenger';
 import { ITask } from '@uspacy/sdk/lib/models/tasks';
 
@@ -26,5 +27,8 @@ export interface IState {
 		};
 		connectedTasks: ITask[];
 		isLoadingConnectedTasks: boolean;
+		// items of smart objects (universal crm entities) linked to the current chat, by entity code (table_name)
+		connectedSmartObjects: Record<string, IEntityData[]>;
+		isLoadingConnectedSmartObjects: boolean;
 	};
 }
