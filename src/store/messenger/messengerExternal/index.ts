@@ -1,5 +1,6 @@
 /* eslint-disable no-console */
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { EActiveEntity, IChat, ICrmConnectEntity, IMessage } from '@uspacy/sdk/lib/models/messenger';
 import { IMeta, ITask } from '@uspacy/sdk/lib/models/tasks';
 import { IUser } from '@uspacy/sdk/lib/models/user';
@@ -60,6 +61,8 @@ const initialState: IState = {
 		crmConnectEntities: initialConnectEntities,
 		connectedTasks: [],
 		isLoadingConnectedTasks: false,
+		connectedSmartObjects: {},
+		isLoadingConnectedSmartObjects: false,
 	},
 };
 
@@ -282,6 +285,33 @@ export const externalChatSlice = createSlice({
 		setIsLoadingConnectedTasks(state, action: PayloadAction<boolean>) {
 			state.externalChats.isLoadingConnectedTasks = action.payload;
 		},
+		setConnectedSmartObjects(state, action: PayloadAction<Record<string, IEntityData[]>>) {
+			state.externalChats.connectedSmartObjects = action.payload;
+		},
+		addConnectedSmartObject(state, action: PayloadAction<{ code: string; item: IEntityData }>) {
+			const { code, item } = action.payload;
+			const items = state.externalChats.connectedSmartObjects[code] || [];
+			if (items.some((it) => String(it.id) === String(item.id))) return;
+			state.externalChats.connectedSmartObjects[code] = [...items, item];
+		},
+		updateConnectedSmartObject(state, action: PayloadAction<{ code: string; item: Partial<IEntityData> & Pick<IEntityData, 'id'> }>) {
+			const { code, item } = action.payload;
+			const items = state.externalChats.connectedSmartObjects[code];
+			if (!items) return;
+			state.externalChats.connectedSmartObjects[code] = items.map((it) => (String(it.id) === String(item.id) ? { ...it, ...item } : it));
+		},
+		removeConnectedSmartObject(state, action: PayloadAction<{ code: string; id: IEntityData['id'] | string }>) {
+			const { code, id } = action.payload;
+			const items = (state.externalChats.connectedSmartObjects[code] || []).filter((it) => String(it.id) !== String(id));
+			if (items.length) {
+				state.externalChats.connectedSmartObjects[code] = items;
+			} else {
+				delete state.externalChats.connectedSmartObjects[code];
+			}
+		},
+		setIsLoadingConnectedSmartObjects(state, action: PayloadAction<boolean>) {
+			state.externalChats.isLoadingConnectedSmartObjects = action.payload;
+		},
 	},
 	extraReducers: {
 		[prepareOnboardingTour.type]: resetExternalChats,
@@ -410,6 +440,11 @@ export const {
 	addConnectedTask,
 	removeConnectedTask,
 	setIsLoadingConnectedTasks,
+	setConnectedSmartObjects,
+	addConnectedSmartObject,
+	updateConnectedSmartObject,
+	removeConnectedSmartObject,
+	setIsLoadingConnectedSmartObjects,
 } = externalChatSlice.actions;
 
 export default externalChatSlice.reducer;
