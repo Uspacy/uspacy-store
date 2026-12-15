@@ -56,10 +56,13 @@ export const formatChats = (chats: IChat[], users: IUser[], profile: IUser, form
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const getUniqueItems = (items: any[]) => {
-	return items.reduce((acc, it) => {
-		if (!acc.find(({ id }) => id === it.id)) acc.push(it);
-		return acc;
-	}, []);
+	// the first item with an id is kept; a set instead of searching the result for every item (quadratic on long chats)
+	const ids = new Set();
+	return items.filter((it) => {
+		if (ids.has(it.id)) return false;
+		ids.add(it.id);
+		return true;
+	});
 };
 
 export const onlyUnique = (value, index, array) => {
