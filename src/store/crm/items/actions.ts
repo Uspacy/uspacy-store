@@ -166,7 +166,7 @@ export const moveItemFromStageToStage = createAsyncThunk(
 		try {
 			const mockItem = findMockEntity(await getOnboardingTourMocks(thunkAPI.getState), entityCode, entityId);
 			if (mockItem) {
-				const data = { ...mockItem, kanban_stage_id: stageId, kanban_reason_id: reasonId ?? null };
+				const data = { ...mockItem, ...(fields || {}), id: mockItem.id, kanban_stage_id: stageId, kanban_reason_id: reasonId ?? null };
 				thunkAPI.dispatch(updateOnboardingTourEntity({ entityCode, data }));
 				return emulateLoading(data);
 			}

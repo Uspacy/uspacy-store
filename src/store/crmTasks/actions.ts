@@ -42,7 +42,6 @@ export const fetchTasksWithFilters = createAsyncThunk(
 			const mockActivities = (await getOnboardingTourMocks(thunkAPI.getState))?.activities;
 			if (mockActivities) return emulateLoading(toMockResponse(mockActivities, data.params?.page));
 
-			// @ts-ignore, temporary!
 			const res = await uspacySdk.crmTasksService.getTasksWithFilters(params, data?.signal);
 			return res?.data;
 		} catch (e) {
