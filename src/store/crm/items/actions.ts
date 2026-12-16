@@ -7,7 +7,6 @@ import { IFunnel } from '@uspacy/sdk/lib/models/crm-funnel';
 import { IMassActions } from '@uspacy/sdk/lib/models/crm-mass-actions';
 import { IProduct } from '@uspacy/sdk/lib/models/crm-products';
 import { IField } from '@uspacy/sdk/lib/models/field';
-import { IMoveCardsData } from 'src/store/crmEntities/types';
 
 import { getActivitiesParams, getFilterParams } from '../../../helpers/filterFieldsArrs';
 import { normalizeCategories, normalizeProduct, normalizeProductForView } from '../../../helpers/normalizeProduct';
@@ -22,6 +21,7 @@ import {
 	toMockResponse,
 } from '../../onboardingTour/helpers';
 import { IOnboardingTourMocks } from '../../onboardingTour/types';
+import { IMoveCardsData } from './types';
 
 const placeMockItemsOnBoard = (
 	{ getState, dispatch }: { getState: () => unknown; dispatch: (action: unknown) => unknown },
@@ -162,16 +162,26 @@ export const fetchCallsSummary = createAsyncThunk(
 
 export const moveItemFromStageToStage = createAsyncThunk(
 	'crm/items/moveItemFromStageToStage',
-	async ({ entityId, stageId, reason_id: reasonId, entityCode }: IMoveCardsData, thunkAPI) => {
+	async ({ entityId, stageId, reason_id: reasonId, reason_comment: reasonComment, entityCode, fields }: IMoveCardsData, thunkAPI) => {
 		try {
 			const mockItem = findMockEntity(await getOnboardingTourMocks(thunkAPI.getState), entityCode, entityId);
 			if (mockItem) {
-				const data = { ...mockItem, kanban_stage_id: stageId, kanban_reason_id: reasonId ?? null };
+				const data = { ...mockItem, ...(fields || {}), id: mockItem.id, kanban_stage_id: stageId, kanban_reason_id: reasonId ?? null };
 				thunkAPI.dispatch(updateOnboardingTourEntity({ entityCode, data }));
-				return emulateLoading({ data });
+				return emulateLoading(data);
 			}
 
-			return await uspacySdk.crmEntitiesService.moveEntityItemFromStageToStage(entityCode, entityId, stageId, reasonId);
+			// stage / reason are controlled only by the thunk args
+			const rest = { ...(fields || {}) };
+			['id', 'kanban_reason_id', 'kanban_reason_comment', 'kanban_stage_id'].forEach((key) => delete rest[key]);
+			const comment = reasonComment?.trim();
+			const res = await uspacySdk.crmEntitiesService.updateEntityItem(entityCode, entityId, {
+				...rest,
+				kanban_stage_id: stageId,
+				...(!!reasonId && { kanban_reason_id: reasonId }),
+				...(!!comment && { kanban_reason_comment: comment }),
+			});
+			return res?.data;
 		} catch (e) {
 			return thunkAPI.rejectWithValue(e);
 		}
