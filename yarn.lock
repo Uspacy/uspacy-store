@@ -529,10 +529,10 @@
     "@typescript-eslint/types" "6.3.0"
     eslint-visitor-keys "^3.4.1"
 
-"@uspacy/sdk@0.0.999-alpha.286":
-  version "0.0.999-alpha.286"
-  resolved "https://npm.pkg.github.com/download/@uspacy/sdk/0.0.999-alpha.286/97118277139919f9e81d06baee71fbbca688fe38#97118277139919f9e81d06baee71fbbca688fe38"
-  integrity sha512-bKfpuhc7x6eRcbhbO+xsUGbDulCGmP7hl6+omKCLUhAGZHkIziQS2IofV7uKuSkWfnCrhLg7WXx65G7VKp5+4w==
+"@uspacy/sdk@0.0.999-alpha.287":
+  version "0.0.999-alpha.287"
+  resolved "https://npm.pkg.github.com/download/@uspacy/sdk/0.0.999-alpha.287/5ff95296f8c4a3bb80923adc13272583eea40f8f#5ff95296f8c4a3bb80923adc13272583eea40f8f"
+  integrity sha512-2GaT2EZtPOHgxG5dAMt8txNmjPmbRuNiAm9nPpITqCNwR7O86JLkNf3kz0g8D9WctYU0UkodZs1OpbdQAzaxhQ==
   dependencies:
     axios "^1.9.0"
     js-cookie "3.0.5"
