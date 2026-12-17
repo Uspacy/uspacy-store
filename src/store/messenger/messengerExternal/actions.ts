@@ -1,12 +1,16 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import { uspacySdk } from '@uspacy/sdk';
-import { IExternalChatStatus } from '@uspacy/sdk/lib/models/messenger';
+import { IChat, IExternalChatStatus, IFetchChatsParams } from '@uspacy/sdk/lib/models/messenger';
 import { IUser } from '@uspacy/sdk/lib/models/user';
 
 import { formatChats } from '../../../helpers/messenger';
 import { emulateLoading, getOnboardingTourMocks } from '../../onboardingTour/helpers';
 
 const DEFAULT_EXTERNAL_PAGE_SIZE = 30;
+// the Pinned folder is a single page
+const PINNED_FOLDER_LIMIT = 100;
+
+export type IExternalChatsFilters = Omit<IFetchChatsParams, 'type' | 'externalStatuses' | 'cursor' | 'limit'>;
 
 /**
  * Cursor (keyset) paginated fetch of ONE external status bucket.
@@ -49,6 +53,38 @@ export const fetchExternalChatsPage = createAsyncThunk(
 				nextCursor: data.nextCursor,
 				hasNext: data.hasNext,
 			};
+		} catch (e) {
+			return rejectWithValue(e);
+		}
+	},
+);
+
+/**
+ * The Pinned folder: the external chats the user pinned, of every status, latest pin first (one page).
+ * The fulfilled reducer puts them into their status buckets and keeps their ids in `pinnedFolder`.
+ */
+export const fetchExternalPinnedChats = createAsyncThunk(
+	'messenger/fetchExternalPinnedChats',
+	async (
+		{
+			filters,
+			limit = PINNED_FOLDER_LIMIT,
+			getFormattedUserName,
+		}: { filters?: IExternalChatsFilters; limit?: number; getFormattedUserName: (u: Partial<IUser>) => string },
+		{ rejectWithValue, getState },
+	) => {
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const state: any = getState();
+			// the onboarding tour shows mock chats, none of them pinned
+			if (await getOnboardingTourMocks(getState)) {
+				return emulateLoading([] as IChat[]);
+			}
+
+			const users = (state.users?.data || []).filter((u) => u.authUserId);
+			const profile = state.profile?.data || {};
+			const { data } = await uspacySdk.messengerService.getExternalChatsPage({ ...filters, externalStatuses: 'pinned', limit });
+			return formatChats(data.data || [], users, profile, getFormattedUserName);
 		} catch (e) {
 			return rejectWithValue(e);
 		}

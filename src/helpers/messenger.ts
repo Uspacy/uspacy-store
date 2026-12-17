@@ -213,6 +213,71 @@ export const updateExternalChat = (chats: IExternalChatsItems, chat: IChat) => (
 	inactive: chat.externalChatStatus === EActiveEntity.INACTIVE_EXTERNAL ? updateChatById(chats.inactive, chat) : chats.inactive,
 });
 
+const EXTERNAL_STATUS_TO_BUCKET: Record<IChat['externalChatStatus'], keyof IExternalChatsItems> = {
+	[EActiveEntity.ACTIVE_EXTERNAL]: 'active',
+	[EActiveEntity.UNDISTRIBUTED_EXTERNAL]: 'undistributed',
+	[EActiveEntity.INACTIVE_EXTERNAL]: 'inactive',
+};
+
+/** The external chat with this id, in whichever status bucket it is. */
+export const findExternalChat = (chats: IExternalChatsItems, chatId: IChat['id']): IChat | undefined => {
+	const isChat = (chat: IChat) => chat.id === chatId;
+	return chats.active.find(isChat) || chats.undistributed.find(isChat) || chats.inactive.find(isChat);
+};
+
+/**
+ * The pin is per user, and the shared chat payloads of socket events (CHAT_UPSERTED, UPDATE_CHAT, SET_ACTIVE_CHAT_VALUE)
+ * leave it out: a chat taken from such a payload keeps the pin of its loaded copy.
+ */
+export const keepPinState = (chat: IChat, prev?: IChat): IChat =>
+	chat.pinned === undefined && prev ? { ...chat, pinned: prev.pinned, pinnedTimestamp: prev.pinnedTimestamp } : chat;
+
+/**
+ * Puts a chat on top of a bucket, but below the pinned chats; a pinned chat goes among them by its pin time.
+ * The bucket keeps the pinned chats first (see sortChats).
+ */
+export const insertExternalChat = (chats: IChat[], chat: IChat): IChat[] => {
+	const rest = chats.filter((it) => it.id !== chat.id);
+	const firstUnpinned = rest.findIndex((it) => !it.pinned);
+	const pinnedCount = firstUnpinned === -1 ? rest.length : firstUnpinned;
+	const pinnedAfter = chat.pinned ? rest.slice(0, pinnedCount).findIndex((it) => sortChats(chat, it) < 0) : -1;
+	const index = pinnedAfter === -1 ? pinnedCount : pinnedAfter;
+	return [...rest.slice(0, index), chat, ...rest.slice(index)];
+};
+
+/** Pins (a timestamp) or unpins (null) a chat for the user in whichever bucket it is, keeping the pinned chats first. */
+export const setExternalChatPin = (chats: IExternalChatsItems, chatId: IChat['id'], pinnedTimestamp: number | null): IExternalChatsItems => {
+	const pin = { pinned: pinnedTimestamp !== null, pinnedTimestamp: pinnedTimestamp ?? undefined };
+	const update = (list: IChat[]) =>
+		list.some((chat) => chat.id === chatId) ? list.map((chat) => (chat.id === chatId ? { ...chat, ...pin } : chat)).sort(sortChats) : list;
+	return { active: update(chats.active), undistributed: update(chats.undistributed), inactive: update(chats.inactive) };
+};
+
+/**
+ * Puts a fetched external chat into the bucket of its status, in place of its copy in any bucket
+ * (local fields of the copy, such as isInviteChat, are kept).
+ */
+export const upsertExternalChat = (chats: IExternalChatsItems, chat: IChat): IExternalChatsItems => {
+	const separated = separateExternalChats([chat]);
+	const tagged = separated.active[0] || separated.inactive[0] || separated.undistributed[0];
+	if (!tagged) return chats;
+	const bucket = EXTERNAL_STATUS_TO_BUCKET[tagged.externalChatStatus];
+	const prev = findExternalChat(chats, chat.id);
+	const next = removeChatFromOtherBuckets(chats, chat.id, bucket);
+	return { ...next, [bucket]: insertExternalChat(next[bucket], { ...prev, ...tagged }) };
+};
+
+/**
+ * Ids of the chats to show in the Pinned folder: the folder's ids (latest pin first) of the chats that are loaded in a
+ * status bucket — the chats themselves live there, so a chat that left every bucket (e.g. taken by another operator)
+ * leaves the folder too — and were not unpinned since.
+ */
+export const getExternalPinnedFolderIds = (chats: IExternalChatsItems, folderIds: IChat['id'][]): IChat['id'][] =>
+	folderIds.filter((id) => {
+		const chat = findExternalChat(chats, id);
+		return !!chat && chat.pinned !== false;
+	});
+
 const changeLastMessageByChatId = (chat, chatId, message, isNotMy) => {
 	if (chat.id === chatId) {
 		return {
@@ -232,12 +297,11 @@ export const updateLastMessageInExternalChat = (
 	profile?: IUser,
 ): IExternalChatsItems => {
 	const isNotMy = message.authorId !== profile?.authUserId || message.externalAuthorId;
+	// pinned chats stay on top, the rest by the last message
 	return {
-		active: chats.active.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy)).sort((a, b) => b.timestamp - a.timestamp),
-		undistributed: chats.undistributed
-			.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy))
-			.sort((a, b) => b.timestamp - a.timestamp),
-		inactive: chats.inactive.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy)).sort((a, b) => b.timestamp - a.timestamp),
+		active: chats.active.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy)).sort(sortChats),
+		undistributed: chats.undistributed.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy)).sort(sortChats),
+		inactive: chats.inactive.map((chat) => changeLastMessageByChatId(chat, chatId, message, isNotMy)).sort(sortChats),
 	};
 };
 
