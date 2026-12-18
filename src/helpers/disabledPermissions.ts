@@ -15,6 +15,9 @@ export const disabledPermissions = {
 		'hub.uspacy_journal.create.allowed.disabled-any',
 		'hub.uspacy_journal.create.mine.disabled-any',
 		'hub.uspacy_journal.create.department.disabled-any',
+		'history.action_history.create.allowed.disabled-any',
+		'history.action_history.create.mine.disabled-any',
+		'history.action_history.create.department.disabled-any',
 		'hrm.activity.create.department.disabled-any',
 		'hrm.activity.create.mine.disabled-any',
 		'hrm.employee.create.mine.disabled-any',
@@ -24,7 +27,13 @@ export const disabledPermissions = {
 		'tasks.task.create.department.disabled-any',
 		'tasks.task.create.mine.disabled-any',
 	],
-	edit: ['hub.uspacy_journal.edit.mine.disabled-any', 'hub.uspacy_journal.edit.department.disabled-any'],
+	edit: [
+		'hub.uspacy_journal.edit.mine.disabled-any',
+		'hub.uspacy_journal.edit.department.disabled-any',
+		'history.action_history.edit.allowed.disabled-any',
+		'history.action_history.edit.mine.disabled-any',
+		'history.action_history.edit.department.disabled-any',
+	],
 	view: ['hub.uspacy_journal.view.mine.disabled-any', 'hub.uspacy_journal.view.department.disabled-any'],
 	delete: [
 		'crm.uspacy_calls.delete.allowed.disabled-any',
@@ -33,5 +42,8 @@ export const disabledPermissions = {
 		'hub.uspacy_journal.delete.allowed.disabled-any',
 		'hub.uspacy_journal.delete.mine.disabled-any',
 		'hub.uspacy_journal.delete.department.disabled-any',
+		'history.action_history.delete.allowed.disabled-any',
+		'history.action_history.delete.mine.disabled-any',
+		'history.action_history.delete.department.disabled-any',
 	],
 };
