@@ -264,11 +264,7 @@ const rolesReducer = createSlice({
 						...permissionState.view.filter((item) => !item.includes(goalForClean)),
 						...(permissionKey === 'disabled' ? [] : [`${goalForClean}.view.${permissionKey}`]),
 					];
-					if (permissionsType === 'create') {
-						state.createPermissions = newPermissions;
-					} else {
-						state.permissions = newPermissions;
-					}
+					state[permissionsType === 'create' ? 'createPermissions' : 'permissions'] = newPermissions;
 					return;
 				}
 
