@@ -7,22 +7,27 @@ import { IUser } from '@uspacy/sdk/lib/models/user';
 
 import {
 	checkExtChatStatus,
+	findExternalChat,
 	getUniqueItems,
 	IMessagesReader,
+	insertExternalChat,
+	keepPinState,
 	onlyUnique,
 	readLastMessageInChat,
 	readLastMessagesInChat,
 	removeChatFromOtherBuckets,
 	separateExternalChats,
+	setExternalChatPin,
 	sortChats,
 	updateChatById,
 	updateExternalChat,
 	updateLastMessageInExternalChat,
 	updateUnreadCountAndMentionedByChatId,
+	upsertExternalChat,
 } from '../../../helpers/messenger';
 import { finishOnboardingTour, pauseOnboardingTour, prepareOnboardingTour, resumeOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
-import { fetchAllExternalChats, fetchExternalChats, fetchExternalChatsPage } from './actions';
-import { IExternalChatsPagination, IState } from './types';
+import { fetchAllExternalChats, fetchExternalChats, fetchExternalChatsPage, fetchExternalPinnedChats } from './actions';
+import { IExternalChatsPagination, IExternalPinnedFolder, IState } from './types';
 
 const STATUS_TO_ENUM: Record<'active' | 'undistributed' | 'inactive', EActiveEntity> = {
 	active: EActiveEntity.ACTIVE_EXTERNAL,
@@ -37,6 +42,8 @@ const initialPagination: IExternalChatsPagination = {
 	undistributed: { ...initialPaginationBucket },
 	inactive: { ...initialPaginationBucket },
 };
+
+const initialPinnedFolder: IExternalPinnedFolder = { ids: [], loading: false, loaded: false };
 
 const initialConnectEntities = {
 	leads: [],
@@ -57,6 +64,7 @@ const initialState: IState = {
 		journalList: {
 			data: [],
 		},
+		pinnedFolder: initialPinnedFolder,
 		externalChatsLength: 0,
 		crmConnectEntities: initialConnectEntities,
 		connectedTasks: [],
@@ -69,10 +77,22 @@ const initialState: IState = {
 const resetExternalChats = (state: IState) => {
 	state.externalChats.items = initialState.externalChats.items;
 	state.externalChats.pagination = initialPagination;
+	state.externalChats.pinnedFolder = initialPinnedFolder;
 	state.externalChats.externalChatsLength = 0;
 	state.externalChats.firstPagesPending = 0;
 	state.externalChats.loading = true;
 };
+
+// the folder can be missing when state is hydrated from an older persisted shape
+const getPinnedFolder = (state: IState) => {
+	if (!state.externalChats.pinnedFolder) {
+		state.externalChats.pinnedFolder = { ...initialPinnedFolder };
+	}
+	return state.externalChats.pinnedFolder;
+};
+
+const countExternalChats = (items: IState['externalChats']['items']) =>
+	(items.active?.length || 0) + (items.undistributed?.length || 0) + (items.inactive?.length || 0);
 
 export const externalChatSlice = createSlice({
 	name: 'messengerExternal',
@@ -88,38 +108,74 @@ export const externalChatSlice = createSlice({
 			state.externalChats.items = updateExternalChat(state.externalChats.items, action.payload);
 			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, action.payload);
 		},
+		// The add* reducers put the chat on top of the bucket, below the pinned chats. A chat moved from another bucket
+		// keeps its pin when the payload has none (see keepPinState), so a pinned chat changing status stays pinned.
 		addChatToActive(state, action: PayloadAction<IChat>) {
+			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
 			// a chat lives in one status bucket only, otherwise lists combining them show it several times
-			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'active');
-			if (state.externalChats.items.active.findIndex((chat) => chat.id === action.payload.id) !== -1) {
+			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'active');
+			if (state.externalChats.items.active.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.active = [action.payload, ...state.externalChats.items.active];
-			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, action.payload);
+			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, chat);
+			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
 		},
 		addChatToActiveIfDontExists(state, action: PayloadAction<IChat>) {
 			if (state.externalChats.items.active.findIndex((chat) => chat.id === action.payload.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.active = [action.payload, ...state.externalChats.items.active];
-			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((chat) => chat.id !== action.payload.id);
-			state.externalChats.items.inactive = state.externalChats.items.inactive.filter((chat) => chat.id !== action.payload.id);
+			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, chat);
+			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((it) => it.id !== chat.id);
+			state.externalChats.items.inactive = state.externalChats.items.inactive.filter((it) => it.id !== chat.id);
 		},
 		addChatToInactive(state, action: PayloadAction<IChat>) {
-			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'inactive');
-			if (state.externalChats.items.inactive.findIndex((chat) => chat.id === action.payload.id) !== -1) {
+			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'inactive');
+			if (state.externalChats.items.inactive.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.inactive = [action.payload, ...state.externalChats.items.inactive];
-			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, action.payload);
+			state.externalChats.items.inactive = insertExternalChat(state.externalChats.items.inactive, chat);
+			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
 		},
 		addChatToUndistributed(state, action: PayloadAction<IChat>) {
-			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'undistributed');
-			if (state.externalChats.items.undistributed.findIndex((chat) => chat.id === action.payload.id) !== -1) {
+			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'undistributed');
+			if (state.externalChats.items.undistributed.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.undistributed = [action.payload, ...state.externalChats.items.undistributed];
-			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, action.payload);
+			state.externalChats.items.undistributed = insertExternalChat(state.externalChats.items.undistributed, chat);
+			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
+		},
+		// The user's pin of an external chat (a pin from this tab, or the pinChat socket event from another one):
+		// updated in whichever bucket the chat is and added on top of the Pinned folder.
+		pinExternalChat: {
+			reducer(state, action: PayloadAction<{ chatId: IChat['id']; pinnedTimestamp: number }>) {
+				const { chatId, pinnedTimestamp } = action.payload;
+				const isLoaded = !!findExternalChat(state.externalChats.items, chatId);
+				if (isLoaded) {
+					state.externalChats.items = setExternalChatPin(state.externalChats.items, chatId, pinnedTimestamp);
+				}
+				const folder = getPinnedFolder(state);
+				if (!folder.loaded) return;
+				if (isLoaded) {
+					folder.ids = [chatId, ...folder.ids.filter((id) => id !== chatId)];
+				} else {
+					// the folder shows only loaded chats: fetch it anew to get this one
+					folder.loaded = false;
+				}
+			},
+			prepare: (chatId: IChat['id'], pinnedTimestamp: number = Date.now()) => ({ payload: { chatId, pinnedTimestamp } }),
+		},
+		unpinExternalChat(state, action: PayloadAction<IChat['id']>) {
+			const chatId = action.payload;
+			if (findExternalChat(state.externalChats.items, chatId)) {
+				state.externalChats.items = setExternalChatPin(state.externalChats.items, chatId, null);
+			}
+			const folder = getPinnedFolder(state);
+			if (folder.ids.includes(chatId)) {
+				folder.ids = folder.ids.filter((id) => id !== chatId);
+			}
 		},
 		removeChatFromUndistributed(state, action: PayloadAction<IChat['id']>) {
 			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((chat) => chat.id !== action.payload);
@@ -364,10 +420,7 @@ export const externalChatSlice = createSlice({
 				state.externalChats.firstPagesPending = Math.max((state.externalChats.firstPagesPending || 0) - 1, 0);
 			}
 			state.externalChats.loading = !!state.externalChats.firstPagesPending;
-			state.externalChats.externalChatsLength =
-				(state.externalChats.items.active?.length || 0) +
-				(state.externalChats.items.undistributed?.length || 0) +
-				(state.externalChats.items.inactive?.length || 0);
+			state.externalChats.externalChatsLength = countExternalChats(state.externalChats.items);
 		},
 		[fetchExternalChatsPage.rejected.type]: (
 			state,
@@ -381,6 +434,19 @@ export const externalChatSlice = createSlice({
 				state.externalChats.firstPagesPending = Math.max((state.externalChats.firstPagesPending || 0) - 1, 0);
 			}
 			state.externalChats.loading = !!state.externalChats.firstPagesPending;
+		},
+		[fetchExternalPinnedChats.pending.type]: (state) => {
+			getPinnedFolder(state).loading = true;
+		},
+		[fetchExternalPinnedChats.fulfilled.type]: (state, action: PayloadAction<IChat[]>) => {
+			// each chat goes into the bucket of its status (in place of its loaded copy), like the pinned block of a first
+			// page: the list rows, the opened chat and the chat events find it there
+			state.externalChats.items = action.payload.reduce(upsertExternalChat, state.externalChats.items);
+			state.externalChats.pinnedFolder = { ids: action.payload.map((chat) => chat.id), loading: false, loaded: true };
+			state.externalChats.externalChatsLength = countExternalChats(state.externalChats.items);
+		},
+		[fetchExternalPinnedChats.rejected.type]: (state) => {
+			getPinnedFolder(state).loading = false;
 		},
 		[fetchExternalChats.fulfilled.type]: (state, action: PayloadAction<IChat[]>) => {
 			state.externalChats.loading = false;
@@ -445,6 +511,8 @@ export const {
 	updateConnectedSmartObject,
 	removeConnectedSmartObject,
 	setIsLoadingConnectedSmartObjects,
+	pinExternalChat,
+	unpinExternalChat,
 } = externalChatSlice.actions;
 
 export default externalChatSlice.reducer;

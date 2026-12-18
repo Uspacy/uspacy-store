@@ -10,11 +10,24 @@ export interface IExternalPaginationBucket {
 
 export type IExternalChatsPagination = Record<IExternalChatStatus, IExternalPaginationBucket>;
 
+/**
+ * The Pinned folder: the external chats the user pinned, of every status. The chats themselves live in their status
+ * buckets (`items`), like the pinned block of a first page, so every chat event updates them there.
+ */
+export interface IExternalPinnedFolder {
+	// latest pin first; read them with getExternalPinnedFolderIds, which drops the chats that are in no bucket
+	ids: IChat['id'][];
+	loading: boolean;
+	// fetched since the last reset; false again when a chat that isn't loaded gets pinned, so the folder is fetched anew
+	loaded: boolean;
+}
+
 export interface IState {
 	externalChats: {
 		items: IExternalChatsItems;
 		pagination: IExternalChatsPagination;
 		journalList: { data: IChat[]; meta?: IMeta };
+		pinnedFolder: IExternalPinnedFolder;
 		externalChatsLength: number;
 		loading: boolean;
 		// number of first-page requests still in flight; `loading` stays true until all of them settle
