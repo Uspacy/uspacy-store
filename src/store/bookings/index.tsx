@@ -122,7 +122,8 @@ const bookingsReducer = createSlice({
 			state.booking = initialBookingState;
 		},
 		addBooking: (state, action: PayloadAction<IBooking>) => {
-			state.bookingList.push(action.payload);
+			// the list comes from the backend sorted from the newest
+			state.bookingList.unshift(action.payload);
 			state.meta = {
 				...state.meta,
 				total: state.meta.total + 1,
@@ -131,12 +132,13 @@ const bookingsReducer = createSlice({
 			};
 		},
 		removeBooking: (state, action: PayloadAction<IBooking['id']>) => {
+			const removedActive = state.bookingList.find((booking) => booking.id === action.payload)?.active ? 1 : 0;
 			state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
 			state.meta = {
 				...state.meta,
 				total: state.meta.total - 1,
-				totalActiveByPortal: state.meta.totalActiveByPortal - 1,
-				totalActiveForUser: state.meta.totalActiveForUser - 1,
+				totalActiveByPortal: state.meta.totalActiveByPortal - removedActive,
+				totalActiveForUser: state.meta.totalActiveForUser - removedActive,
 			};
 		},
 		setLoadingDetail: (state, action: PayloadAction<boolean>) => {
@@ -145,7 +147,7 @@ const bookingsReducer = createSlice({
 		updateBookingInList: (state, action: PayloadAction<{ booking: IBooking; isChangeActive?: boolean }>) => {
 			const { booking, isChangeActive } = action.payload;
 			const bookingIndex = state.bookingList.findIndex((it) => it.id === booking.id);
-			state.bookingList[bookingIndex] = booking;
+			if (bookingIndex !== -1) state.bookingList[bookingIndex] = booking;
 			if (isChangeActive) {
 				if (booking.active) {
 					state.meta = {
