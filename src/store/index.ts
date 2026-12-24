@@ -40,7 +40,9 @@ import migrationsReducer from './migrations';
 import newsfeed from './newsfeed';
 import notifications from './notifications';
 import oauthClients from './oauthClients';
+import onboardingTour from './onboardingTour';
 import pageTitle from './pageTitle';
+import { productAnalyticsMiddleware } from './productAnalyticsMiddleware';
 import profile from './profile';
 import reindex from './reindex';
 import roles from './roles';
@@ -111,6 +113,7 @@ const rootReducer = combineReducers({
 	pageTitle,
 	reindex,
 	mentions,
+	onboardingTour,
 });
 
 export const setupStore = () => {
@@ -119,7 +122,7 @@ export const setupStore = () => {
 		middleware: (getDefaultMiddleware) =>
 			getDefaultMiddleware({
 				serializableCheck: false,
-			}).concat(startupCacheMiddleware),
+			}).concat(startupCacheMiddleware, productAnalyticsMiddleware),
 	});
 };
 

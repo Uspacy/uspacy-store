@@ -3,13 +3,71 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { uspacySdk } from '@uspacy/sdk';
 import { IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { ICallFilters, IEntityFilters, IFilter, IFilterCurrenciesAmount } from '@uspacy/sdk/lib/models/crm-filters';
+import { IFunnel } from '@uspacy/sdk/lib/models/crm-funnel';
 import { IMassActions } from '@uspacy/sdk/lib/models/crm-mass-actions';
 import { IProduct } from '@uspacy/sdk/lib/models/crm-products';
 import { IField } from '@uspacy/sdk/lib/models/field';
-import { IMoveCardsData } from 'src/store/crmEntities/types';
 
 import { getActivitiesParams, getFilterParams } from '../../../helpers/filterFieldsArrs';
 import { normalizeCategories, normalizeProduct, normalizeProductForView } from '../../../helpers/normalizeProduct';
+import { updateOnboardingTourEntity } from '../../onboardingTour';
+import {
+	emulateLoading,
+	findMockEntity,
+	getMockCurrencyAmount,
+	getMockEntitiesByStage,
+	getMockStageAmount,
+	getOnboardingTourMocks,
+	toMockResponse,
+} from '../../onboardingTour/helpers';
+import { IOnboardingTourMocks } from '../../onboardingTour/types';
+import { IMoveCardsData } from './types';
+
+const placeMockItemsOnBoard = (
+	{ getState, dispatch }: { getState: () => unknown; dispatch: (action: unknown) => unknown },
+	entityCode: string,
+	items: IEntityData[],
+	stageIds: (string | number)[],
+) => {
+	const isOnBoard = items.some((item) => stageIds.some((stageId) => String(stageId) === String(item.kanban_stage_id)));
+	if (isOnBoard || !stageIds.length) return items;
+
+	const funnels = (getState() as { crm?: { funnels?: Record<string, { data?: IFunnel[] }> } }).crm?.funnels?.[entityCode]?.data || [];
+	const getStageIndex = (stageId: number | string) =>
+		[...(funnels.find((funnel) => funnel.stages?.some((stage) => String(stage.id) === String(stageId)))?.stages || [])]
+			.sort((a, b) => a.sort - b.sort)
+			.findIndex((stage) => String(stage.id) === String(stageId));
+	const boardFunnelId = funnels.find((funnel) => funnel.stages?.some((stage) => String(stage.id) === String(stageIds[0])))?.id;
+
+	return items.map((item) => {
+		const targetStageId = stageIds[Math.max(getStageIndex(item.kanban_stage_id), 0)] ?? stageIds[0];
+		const data = { ...item, kanban_stage_id: Number(targetStageId), ...(boardFunnelId && { funnel_id: boardFunnelId }) };
+		dispatch(updateOnboardingTourEntity({ entityCode, data }));
+		return data;
+	});
+};
+
+const getMockItems = (mocks: IOnboardingTourMocks | null, entityCode: string) => {
+	if (['tasks', 'activities'].includes(entityCode)) return mocks?.activities;
+	return mocks?.entities[entityCode];
+};
+
+const getCallsParams = (params: { [key: string]: any }): ICallFilters => {
+	const {
+		responsible_id: responsibleId,
+		duration_by: durationBy,
+		duration_from: durationFrom,
+		duration_to: durationTo,
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars
+		boolean_operator: booleanOperator,
+		...otherParams
+	} = params;
+	return {
+		...otherParams,
+		...(responsibleId && { owner: responsibleId }),
+		...((!!durationFrom || !!durationTo) && { duration_by: durationBy, duration_to: durationTo, duration_from: durationFrom }),
+	} as ICallFilters;
+};
 
 export const fetchEntityItems = createAsyncThunk(
 	'crm/items/fetchEntityItems',
@@ -32,24 +90,13 @@ export const fetchEntityItems = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
+			const mockItems = getMockItems(await getOnboardingTourMocks(thunkAPI.getState), entityCode);
+			if (mockItems) return emulateLoading(toMockResponse(mockItems, filters.page));
+
 			const params = getFilterParams(filters, fields || []) as { [key: string]: any };
 			switch (entityCode) {
 				case 'calls': {
-					const {
-						responsible_id: responsibleId,
-						duration_by: durationBy,
-						duration_from: durationFrom,
-						duration_to: durationTo,
-						// eslint-disable-next-line @typescript-eslint/no-unused-vars
-						boolean_operator: booleanOperator,
-						...otherParams
-					} = params;
-					const filter = {
-						...otherParams,
-						...(responsibleId && { owner: responsibleId }),
-						...((!!durationFrom || !!durationTo) && { duration_by: durationBy, duration_to: durationTo, duration_from: durationFrom }),
-					} as ICallFilters;
-					const res = await uspacySdk.crmCallsService.getCallsWithFilters(filter);
+					const res = await uspacySdk.crmCallsService.getCallsWithFilters({ ...getCallsParams(params), pagination_type: 'simple' });
 					return res?.data;
 				}
 				case 'products': {
@@ -99,11 +146,42 @@ export const fetchEntityItems = createAsyncThunk(
 	},
 );
 
+export const fetchCallsSummary = createAsyncThunk(
+	'crm/items/fetchCallsSummary',
+	async ({ fields, filters }: { filters: Omit<IEntityFilters, 'openDatePicker'>; fields: IField[] }, thunkAPI) => {
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-unused-vars
+			const { page, list, ...params } = getFilterParams(filters, fields || []) as { [key: string]: any };
+			const res = await uspacySdk.crmCallsService.getCallsSummary(getCallsParams(params));
+			return res?.data;
+		} catch (e) {
+			return thunkAPI.rejectWithValue(e);
+		}
+	},
+);
+
 export const moveItemFromStageToStage = createAsyncThunk(
 	'crm/items/moveItemFromStageToStage',
-	async ({ entityId, stageId, reason_id: reasonId, entityCode }: IMoveCardsData, thunkAPI) => {
+	async ({ entityId, stageId, reason_id: reasonId, reason_comment: reasonComment, entityCode, fields }: IMoveCardsData, thunkAPI) => {
 		try {
-			return await uspacySdk.crmEntitiesService.moveEntityItemFromStageToStage(entityCode, entityId, stageId, reasonId);
+			const mockItem = findMockEntity(await getOnboardingTourMocks(thunkAPI.getState), entityCode, entityId);
+			if (mockItem) {
+				const data = { ...mockItem, ...(fields || {}), id: mockItem.id, kanban_stage_id: stageId, kanban_reason_id: reasonId ?? null };
+				thunkAPI.dispatch(updateOnboardingTourEntity({ entityCode, data }));
+				return emulateLoading(data);
+			}
+
+			// stage / reason are controlled only by the thunk args
+			const rest = { ...(fields || {}) };
+			['id', 'kanban_reason_id', 'kanban_reason_comment', 'kanban_stage_id'].forEach((key) => delete rest[key]);
+			const comment = reasonComment?.trim();
+			const res = await uspacySdk.crmEntitiesService.updateEntityItem(entityCode, entityId, {
+				...rest,
+				kanban_stage_id: stageId,
+				...(!!reasonId && { kanban_reason_id: reasonId }),
+				...(!!comment && { kanban_reason_comment: comment }),
+			});
+			return res?.data;
 		} catch (e) {
 			return thunkAPI.rejectWithValue(e);
 		}
@@ -162,6 +240,13 @@ export const updateEntityItem = createAsyncThunk(
 					return res?.data;
 				}
 				default: {
+					const mockItem = findMockEntity(await getOnboardingTourMocks(thunkAPI.getState), entityCode, data.id);
+					if (mockItem) {
+						const updated = { ...mockItem, ...data };
+						thunkAPI.dispatch(updateOnboardingTourEntity({ entityCode, data: updated }));
+						return emulateLoading(updated);
+					}
+
 					const { id, ...rest } = data;
 					const res = await uspacySdk.crmEntitiesService.updateEntityItem(entityCode, id, rest);
 					return res?.data;
@@ -293,6 +378,9 @@ export const fetchEntityItemsByStage = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
+			const mockItems = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
+			if (mockItems) return emulateLoading(toMockResponse(getMockEntitiesByStage(mockItems, stageId), filters.page));
+
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any, camelcase
 			const { table_fields, ...filtersParams } = filters as any;
 			const params = getFilterParams(filtersParams as IEntityFilters, fields || []);
@@ -337,6 +425,18 @@ export const fetchKanbanBoard = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
+			const mocks = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
+			if (mocks) {
+				const mockItems = placeMockItemsOnBoard(thunkAPI, entityCode, mocks, stageIds);
+				return emulateLoading({
+					stages: stageIds.reduce((acc, stageId) => {
+						const stageItems = getMockEntitiesByStage(mockItems, stageId);
+						const { data, meta } = toMockResponse(stageItems);
+						return { ...acc, [stageId]: { data, meta, amount: getMockStageAmount(stageItems, entityCode) } };
+					}, {}),
+				});
+			}
+
 			const params = getFilterParams(filters as IEntityFilters, fields || []);
 			const finalParams = ['deals', 'leads'].includes(entityCode) ? getActivitiesParams(filters, params) : params;
 
@@ -367,6 +467,9 @@ export const getEntitiesCurrenciesAmount = createAsyncThunk(
 		thunkAPI,
 	) => {
 		try {
+			const mockItems = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
+			if (mockItems) return emulateLoading(getMockCurrencyAmount(getMockEntitiesByStage(mockItems, stageId), currenciesParams));
+
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars, camelcase
 			const { table_fields, ...filtersParams } = filters;
 			const params = getFilterParams(filtersParams as IEntityFilters, fields || []) as IFilterCurrenciesAmount;
@@ -412,6 +515,22 @@ export const fetchEntityItemsByTimePeriod = createAsyncThunk(
 				null,
 				true,
 			);
+			return res?.data;
+		} catch (e) {
+			return thunkAPI.rejectWithValue(e);
+		}
+	},
+);
+
+export const fetchEntityCard = createAsyncThunk(
+	'crm/items/fetchEntityCard',
+	async ({ entityCode, id, signal }: { entityCode: string; id: number | string; signal?: AbortSignal }, thunkAPI) => {
+		try {
+			const mocks = await getOnboardingTourMocks(thunkAPI.getState);
+			const mockItem = findMockEntity(mocks, entityCode, id);
+			if (mockItem) return emulateLoading({ entity: mockItem, timeline: mocks.timelines[mockItem.id] || {} });
+
+			const res = await uspacySdk.crmEntitiesService.getEntityCard(entityCode, id, signal);
 			return res?.data;
 		} catch (e) {
 			return thunkAPI.rejectWithValue(e);

@@ -79,6 +79,9 @@ const feildsReducer = createSlice({
 			state[entityCode].loading = false;
 			state[entityCode].data.push(action.payload);
 		},
+		[createField.rejected.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string; data: Partial<IField> } }>) => {
+			state[action.meta.arg.entityCode].loading = false;
+		},
 
 		[updateField.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string; data: IField } }>) => {
 			state[action.meta.arg.entityCode].loading = true;
@@ -92,6 +95,9 @@ const feildsReducer = createSlice({
 				}
 				return field;
 			});
+		},
+		[updateField.rejected.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string; data: IField } }>) => {
+			state[action.meta.arg.entityCode].loading = false;
 		},
 
 		[deleteField.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string; fieldCode: string } }>) => {
