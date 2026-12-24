@@ -132,7 +132,10 @@ const bookingsReducer = createSlice({
 			};
 		},
 		removeBooking: (state, action: PayloadAction<IBooking['id']>) => {
-			const removedActive = state.bookingList.find((booking) => booking.id === action.payload)?.active ? 1 : 0;
+			const removedBooking = state.bookingList.find((booking) => booking.id === action.payload);
+			if (!removedBooking) return;
+
+			const removedActive = removedBooking.active ? 1 : 0;
 			state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
 			state.meta = {
 				...state.meta,
@@ -147,7 +150,9 @@ const bookingsReducer = createSlice({
 		updateBookingInList: (state, action: PayloadAction<{ booking: IBooking; isChangeActive?: boolean }>) => {
 			const { booking, isChangeActive } = action.payload;
 			const bookingIndex = state.bookingList.findIndex((it) => it.id === booking.id);
-			if (bookingIndex !== -1) state.bookingList[bookingIndex] = booking;
+			if (bookingIndex === -1) return;
+
+			state.bookingList[bookingIndex] = booking;
 			if (isChangeActive) {
 				if (booking.active) {
 					state.meta = {
