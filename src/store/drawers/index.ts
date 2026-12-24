@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 
 import { getParentUrl } from '../../helpers/getParentUrl';
+import { buildRubiconApprovalLink } from '../../helpers/rubiconApprovalPath';
 import { buildRubiconPrroLink } from '../../helpers/rubiconPrroPath';
 import { buildTasksCardLink, getTasksBasePath } from '../../helpers/tasksPath';
 import { IDrawerNavItem, IState } from './types';
@@ -59,8 +60,14 @@ export const multiDrawersSlice = createSlice({
 					return;
 				}
 
-				case 'u-prro': {
-					history.pushState(null, '', buildRubiconPrroLink(action.payload.entityCode, action.payload.entityId, action.payload.mode));
+				case 'u-prro':
+				case 'u-approval': {
+					const { service, entityCode, entityId, mode } = action.payload;
+					history.pushState(
+						null,
+						'',
+						service === 'u-approval' ? buildRubiconApprovalLink(entityCode, entityId) : buildRubiconPrroLink(entityCode, entityId, mode),
+					);
 					const findItem = state.drawers?.find((it) => it.id === action.payload.id);
 					state.drawers = findItem
 						? state.drawers?.map((it) => (it.id === findItem.id ? { ...it, ...action.payload } : it))
@@ -132,6 +139,9 @@ export const multiDrawersSlice = createSlice({
 						'',
 						buildRubiconPrroLink(state.drawers?.[0]?.entityCode, state.drawers?.[0]?.entityId, state.drawers?.[0]?.mode),
 					);
+				}
+				if (state.drawers?.[0]?.service === 'u-approval') {
+					history.pushState(null, '', buildRubiconApprovalLink(state.drawers?.[0]?.entityCode, state.drawers?.[0]?.entityId));
 				}
 			}
 		},
