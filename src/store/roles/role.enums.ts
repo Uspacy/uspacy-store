@@ -1,3 +1,6 @@
+// TODO(10225 backend): confirm the permission key of the general action history
+export const ACTION_HISTORY_PERMISSION = 'history.action_history';
+
 export const PermissionsControllerViewEnums = [
 	{
 		keyCategory: 'CRM',
@@ -154,6 +157,17 @@ export const PermissionsControllerViewEnums = [
 				key: 'auditor',
 				parentEntity: 'delete',
 				isFunnel: true,
+			},
+		],
+	},
+	{
+		keyCategory: 'actionHistory',
+		key: 'history',
+		subMenuList: [
+			{
+				id: 1,
+				name: 'actionHistory',
+				key: 'action_history',
 			},
 		],
 	},

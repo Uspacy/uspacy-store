@@ -14,7 +14,7 @@ import {
 	updateRolePermisionsFunnels,
 } from './actions';
 import { idsForDisableDeleting } from './disableDeleting.enum';
-import { PermissionsControllerViewEnums } from './role.enums';
+import { ACTION_HISTORY_PERMISSION, PermissionsControllerViewEnums } from './role.enums';
 import { IState } from './types';
 
 const MATRIX_PERMISSION_GROUPS = ['create', 'edit', 'view', 'delete'];
@@ -257,6 +257,16 @@ const rolesReducer = createSlice({
 				}
 			} else {
 				// Update all permissions related to goalForClean
+
+				// the general action history has only the view permission
+				if (goalForClean === ACTION_HISTORY_PERMISSION) {
+					newPermissions.view = [
+						...permissionState.view.filter((item) => !item.includes(goalForClean)),
+						...(permissionKey === 'disabled' ? [] : [`${goalForClean}.view.${permissionKey}`]),
+					];
+					state[permissionsType === 'create' ? 'createPermissions' : 'permissions'] = newPermissions;
+					return;
+				}
 
 				if (goalForClean !== 'crm.uspacy_calls' && goalForClean !== 'hub.uspacy_journal') {
 					newPermissions.create = [
