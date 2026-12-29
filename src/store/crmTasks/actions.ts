@@ -4,7 +4,7 @@ import { ITaskFilters } from '@uspacy/sdk/lib/models/crm-filters';
 import { IMassActions } from '@uspacy/sdk/lib/models/crm-mass-actions';
 import { ITask } from '@uspacy/sdk/lib/models/crm-tasks';
 import { IField } from '@uspacy/sdk/lib/models/field';
-import { oauthProvider, oauthType } from '@uspacy/sdk/lib/models/oauthIntegrations';
+import { calendarProvider, oauthProvider, oauthType } from '@uspacy/sdk/lib/models/oauthIntegrations';
 import { ICalendarSettings, ISyncSettings } from '@uspacy/sdk/lib/services/CrmTasksService/calendars-settings.dto';
 
 import { emulateLoading, findMockActivity, getOnboardingTourMocks, toMockResponse } from '../onboardingTour/helpers';
@@ -160,29 +160,40 @@ export const getOauthServicesAccounts = createAsyncThunk(
 	},
 );
 
-export const getCalendars = createAsyncThunk('crmTasks/getCalendars', async (_, { rejectWithValue }) => {
+export const getCalendars = createAsyncThunk('crmTasks/getCalendars', async (provider: calendarProvider | void, { rejectWithValue }) => {
 	try {
-		const res = await uspacySdk.crmTasksService.getCalendars();
+		const res = await uspacySdk.crmTasksService.getCalendars(provider || undefined);
 		return res?.data;
 	} catch (e) {
 		return rejectWithValue(e);
 	}
 });
 
-export const saveCalendarsSettings = createAsyncThunk('crmTasks/saveCalendarsSettings', async (body: ICalendarSettings, { rejectWithValue }) => {
-	try {
-		const res = await uspacySdk.crmTasksService.saveCalendarsSettings(body);
-		return res?.data;
-	} catch (e) {
-		return rejectWithValue(e);
-	}
-});
+export const saveCalendarsSettings = createAsyncThunk(
+	'crmTasks/saveCalendarsSettings',
+	async ({ provider, ...body }: ICalendarSettings & { provider?: calendarProvider }, { rejectWithValue }) => {
+		try {
+			const res = await uspacySdk.crmTasksService.saveCalendarsSettings(body, provider);
+			return res?.data;
+		} catch (e) {
+			return rejectWithValue(e);
+		}
+	},
+);
 
 export const startInitialServicesAccountSync = createAsyncThunk(
 	'crmTasks/startInitialServicesAccountSync',
-	async ({ body, providerId, integrationId }: { body: ISyncSettings; providerId: number; integrationId: number }, { rejectWithValue }) => {
+	async (
+		{
+			body,
+			providerId,
+			integrationId,
+			provider,
+		}: { body: ISyncSettings; providerId: number; integrationId: number; provider?: calendarProvider },
+		{ rejectWithValue },
+	) => {
 		try {
-			await uspacySdk.crmTasksService.startInitialServicesAccountSync(body);
+			await uspacySdk.crmTasksService.startInitialServicesAccountSync(body, provider);
 			return { providerId, integrationId };
 		} catch (e) {
 			return rejectWithValue(e);
@@ -204,9 +215,12 @@ export const startServicesAccountSync = createAsyncThunk(
 
 export const stopServicesAccountSync = createAsyncThunk(
 	'crmTasks/stopServicesAccountSync',
-	async ({ providerId, integrationId }: { providerId: number; integrationId: number }, { rejectWithValue }) => {
+	async (
+		{ providerId, integrationId, provider }: { providerId: number; integrationId: number; provider?: calendarProvider },
+		{ rejectWithValue },
+	) => {
 		try {
-			await uspacySdk.crmTasksService.stopServicesAccountSync();
+			await uspacySdk.crmTasksService.stopServicesAccountSync(provider);
 			return { providerId, integrationId };
 		} catch (e) {
 			return rejectWithValue(e);
@@ -216,9 +230,12 @@ export const stopServicesAccountSync = createAsyncThunk(
 
 export const activateServicesAccountSync = createAsyncThunk(
 	'crmTasks/activateServicesAccountSync',
-	async ({ providerId, integrationId }: { providerId: number; integrationId: number }, { rejectWithValue }) => {
+	async (
+		{ providerId, integrationId, provider }: { providerId: number; integrationId: number; provider?: calendarProvider },
+		{ rejectWithValue },
+	) => {
 		try {
-			await uspacySdk.crmTasksService.activateServicesAccountSync(integrationId);
+			await uspacySdk.crmTasksService.activateServicesAccountSync(integrationId, provider);
 			return { providerId, integrationId };
 		} catch (e) {
 			return rejectWithValue(e);
