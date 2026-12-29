@@ -16,6 +16,7 @@ import {
 	updateExternalChat,
 	updateLastMessageInExternalChat,
 	updateUnreadCountAndMentionedByChatId,
+	withUnreadCounters,
 } from '../../../helpers/messenger';
 import { finishOnboardingTour, pauseOnboardingTour, prepareOnboardingTour, resumeOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
 import { fetchExternalChats, fetchExternalChatsPage } from './actions';
@@ -82,34 +83,38 @@ export const externalChatSlice = createSlice({
 			state.externalChats.items = updateExternalChat(state.externalChats.items, action.payload);
 		},
 		addChatToActive(state, action: PayloadAction<IChat>) {
+			const newChat = withUnreadCounters(state.externalChats.items, action.payload);
 			// a chat lives in one status bucket only, otherwise lists combining them show it several times
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'active');
 			if (state.externalChats.items.active.findIndex((chat) => chat.id === action.payload.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.active = [action.payload, ...state.externalChats.items.active];
+			state.externalChats.items.active = [newChat, ...state.externalChats.items.active];
 		},
 		addChatToActiveIfDontExists(state, action: PayloadAction<IChat>) {
 			if (state.externalChats.items.active.findIndex((chat) => chat.id === action.payload.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.active = [action.payload, ...state.externalChats.items.active];
+			const newChat = withUnreadCounters(state.externalChats.items, action.payload);
+			state.externalChats.items.active = [newChat, ...state.externalChats.items.active];
 			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((chat) => chat.id !== action.payload.id);
 			state.externalChats.items.inactive = state.externalChats.items.inactive.filter((chat) => chat.id !== action.payload.id);
 		},
 		addChatToInactive(state, action: PayloadAction<IChat>) {
+			const newChat = withUnreadCounters(state.externalChats.items, action.payload);
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'inactive');
 			if (state.externalChats.items.inactive.findIndex((chat) => chat.id === action.payload.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.inactive = [action.payload, ...state.externalChats.items.inactive];
+			state.externalChats.items.inactive = [newChat, ...state.externalChats.items.inactive];
 		},
 		addChatToUndistributed(state, action: PayloadAction<IChat>) {
+			const newChat = withUnreadCounters(state.externalChats.items, action.payload);
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, action.payload.id, 'undistributed');
 			if (state.externalChats.items.undistributed.findIndex((chat) => chat.id === action.payload.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.undistributed = [action.payload, ...state.externalChats.items.undistributed];
+			state.externalChats.items.undistributed = [newChat, ...state.externalChats.items.undistributed];
 		},
 		removeChatFromUndistributed(state, action: PayloadAction<IChat['id']>) {
 			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((chat) => chat.id !== action.payload);

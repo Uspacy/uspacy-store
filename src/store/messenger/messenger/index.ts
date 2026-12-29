@@ -223,7 +223,7 @@ export const chatSlice = createSlice({
 						originalTimestamp: item.timestamp,
 						unreadCount: item.authorId !== profile.authUserId || item.externalAuthorId ? chat.unreadCount + 1 : chat.unreadCount,
 						// update unreadMentions when we get messages
-						...(item.mentioned.includes(profile.authUserId) && { unreadMentions: [item.id, ...chat.unreadMentions] }),
+						...(item.mentioned.includes(profile.authUserId) && { unreadMentions: [item.id, ...(chat.unreadMentions || [])] }),
 					};
 				}
 
@@ -305,7 +305,7 @@ export const chatSlice = createSlice({
 			state.chats.items = state.chats.items.map((chat) => {
 				if (chat.id === removedMessage.chatId) {
 					const messages = state.messages.find(({ chatId }) => chatId === chat.id);
-					const unreadMentions = chat.unreadMentions.filter((it) => it !== removedMessage.id);
+					const unreadMentions = (chat.unreadMentions || []).filter((it) => it !== removedMessage.id);
 					// if we have not yet opened the chat from which the message is being deleted
 					if (!messages) {
 						return {
