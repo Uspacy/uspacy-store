@@ -80,6 +80,8 @@ export interface IState {
 				[key: string]: {
 					loading: boolean;
 					errorMessage?: IErrorsAxiosResponse;
+					/** unanswered requests of the current list: an answer to any other request is outdated */
+					requestIds?: string[];
 				} & IResponseWithMeta<ITask>;
 			};
 		};
