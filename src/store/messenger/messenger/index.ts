@@ -223,7 +223,7 @@ export const chatSlice = createSlice({
 						originalTimestamp: item.timestamp,
 						unreadCount: item.authorId !== profile.authUserId || item.externalAuthorId ? chat.unreadCount + 1 : chat.unreadCount,
 						// update unreadMentions when we get messages
-						...(item.mentioned.includes(profile.authUserId) && { unreadMentions: [item.id, ...(chat.unreadMentions || [])] }),
+						...(item.mentioned?.includes(profile.authUserId) && { unreadMentions: [item.id, ...(chat.unreadMentions || [])] }),
 					};
 				}
 

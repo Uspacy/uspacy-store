@@ -75,7 +75,7 @@ export const readLastMessageInChat = (chats: IChat[], message: IMessage, userId:
 			return {
 				...chat,
 				// update unreadMentions when we read messages
-				...(message.mentioned.includes(userId) && { unreadMentions: (chat.unreadMentions || []).filter((it) => it !== message.id) }),
+				...(message.mentioned?.includes(userId) && { unreadMentions: (chat.unreadMentions || []).filter((it) => it !== message.id) }),
 				lastMessage: {
 					...chat.lastMessage,
 					readBy: [...(chat.lastMessage.readBy || []), userId],
@@ -124,7 +124,7 @@ export const readLastMessagesInChat = (
 					...chat,
 					...(info.readBy.includes(profile.authUserId) && {
 						// update unreadMentions when we read messages
-						...(chat.lastMessage.mentioned.includes(profile.authUserId) && {
+						...(chat.lastMessage.mentioned?.includes(profile.authUserId) && {
 							unreadMentions: (chat.unreadMentions || []).filter((it) => it !== chat.lastMessage.id),
 						}),
 						unreadCount: Math.max(chat.unreadCount - items.length, 0),
@@ -258,7 +258,7 @@ export const updateUnreadCountAndMentionedByChatId = (chats: IChat[], chatId: IC
 				...chat,
 				unreadCount: chat.unreadCount - 1,
 				// update unreadMentions when we read messages
-				...(messageAction.mentioned.includes(userId) && {
+				...(messageAction.mentioned?.includes(userId) && {
 					unreadMentions: (chat.unreadMentions || []).filter((it) => it !== messageAction.id),
 				}),
 			};
