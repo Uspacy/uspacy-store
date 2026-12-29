@@ -21,7 +21,7 @@ export const createField = createAsyncThunk(
 			const res = await uspacySdk.crmEntitiesService.createEntityField(entityCode, data);
 			return res?.data;
 		} catch (e) {
-			return thunkAPI.rejectWithValue('Failure');
+			return thunkAPI.rejectWithValue(e);
 		}
 	},
 );
