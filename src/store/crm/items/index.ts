@@ -26,7 +26,7 @@ import {
 	uploadEntityItemAvatar,
 } from './actions';
 import { findItemInStages, insertIntoStage, isStale, moveCardBetweenStages, patchItemInList, removeFromStage } from './stageHelpers';
-import { EntityItems, IMoveCardsData, IMoveRollback, IState } from './types';
+import { IMoveCardsData, IMoveRollback, IState } from './types';
 
 const snapshot = <T extends object>(value: T): T => (isDraft(value) ? (current(value) as T) : { ...value });
 
@@ -298,6 +298,7 @@ const itemsReducer = createSlice({
 			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string; stageId: number } }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
+			if (!state[entityCode]?.stages?.[stageId]) return;
 			state[entityCode].stages[stageId].data = [...state[entityCode].stages[stageId].data, ...action.payload.data];
 			state[entityCode].stages[stageId].loading = false;
 			state[entityCode].stages[stageId].meta = action.payload.meta;
@@ -520,8 +521,10 @@ const itemsReducer = createSlice({
 		) => {
 			const { entityCode, timePeriod } = action.meta.arg;
 			const stageId = action.meta.arg.stageId || action.meta.arg.data.kanban_stage_id;
-			state[entityCode].loading = false;
-			state[entityCode].errorMessage = action.payload;
+			if (Array.isArray(state[entityCode]?.data)) {
+				state[entityCode].loading = false;
+				state[entityCode].errorMessage = action.payload;
+			}
 			if (Array.isArray(state[entityCode]?.stages?.[stageId]?.data)) {
 				state[entityCode].stages[stageId].loading = false;
 				state[entityCode].stages[stageId].errorMessage = action.payload;
@@ -599,7 +602,7 @@ const itemsReducer = createSlice({
 				sourceStageId,
 			} = action.meta.arg;
 			if (!state[entityCode]) {
-				state[entityCode] = { loading: true } as EntityItems;
+				state[entityCode] = { ...initialData, stages: {}, timePeriods: {} };
 			}
 			const entity = state[entityCode];
 			entity.movingCard = true;
@@ -652,7 +655,7 @@ const itemsReducer = createSlice({
 		[moveItemFromStageToStage.rejected.type]: (state, action: PayloadAction<IErrors, string, { arg: IMoveCardsData; requestId: string }>) => {
 			const { entityCode } = action.meta.arg;
 			if (!state[entityCode]) {
-				state[entityCode] = { loading: true } as EntityItems;
+				state[entityCode] = { ...initialData, stages: {}, timePeriods: {} };
 			}
 			const entity = state[entityCode];
 			entity.movingCard = false;

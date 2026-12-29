@@ -75,7 +75,7 @@ export const readLastMessageInChat = (chats: IChat[], message: IMessage, userId:
 			return {
 				...chat,
 				// update unreadMentions when we read messages
-				...(message.mentioned.includes(userId) && { unreadMentions: chat.unreadMentions.filter((it) => it !== message.id) }),
+				...(message.mentioned?.includes(userId) && { unreadMentions: (chat.unreadMentions || []).filter((it) => it !== message.id) }),
 				lastMessage: {
 					...chat.lastMessage,
 					readBy: [...(chat.lastMessage.readBy || []), userId],
@@ -124,8 +124,8 @@ export const readLastMessagesInChat = (
 					...chat,
 					...(info.readBy.includes(profile.authUserId) && {
 						// update unreadMentions when we read messages
-						...(chat.lastMessage.mentioned.includes(profile.authUserId) && {
-							unreadMentions: chat.unreadMentions.filter((it) => it !== chat.lastMessage.id),
+						...(chat.lastMessage.mentioned?.includes(profile.authUserId) && {
+							unreadMentions: (chat.unreadMentions || []).filter((it) => it !== chat.lastMessage.id),
 						}),
 						unreadCount: Math.max(chat.unreadCount - items.length, 0),
 					}),
@@ -206,6 +206,16 @@ export const removeChatFromOtherBuckets = (
 	undistributed: bucket === 'undistributed' ? chats.undistributed : chats.undistributed.filter((chat) => chat.id !== chatId),
 	inactive: bucket === 'inactive' ? chats.inactive : chats.inactive.filter((chat) => chat.id !== chatId),
 });
+
+/** Broadcasts about a chat come without the personal counters: they are taken from its copy in the lists, a new chat starts with zero. */
+export const withUnreadCounters = (chats: IExternalChatsItems, chat: IChat): IChat => {
+	const known = [...chats.active, ...chats.undistributed, ...chats.inactive].find(({ id }) => id === chat.id);
+	return {
+		...chat,
+		unreadCount: chat.unreadCount ?? known?.unreadCount ?? 0,
+		unreadMentions: chat.unreadMentions ?? known?.unreadMentions ?? [],
+	};
+};
 
 export const updateExternalChat = (chats: IExternalChatsItems, chat: IChat) => ({
 	active: chat.externalChatStatus === EActiveEntity.ACTIVE_EXTERNAL ? updateChatById(chats.active, chat) : chats.active,
@@ -312,7 +322,9 @@ export const updateUnreadCountAndMentionedByChatId = (chats: IChat[], chatId: IC
 				...chat,
 				unreadCount: chat.unreadCount - 1,
 				// update unreadMentions when we read messages
-				...(messageAction.mentioned.includes(userId) && { unreadMentions: chat.unreadMentions.filter((it) => it !== messageAction.id) }),
+				...(messageAction.mentioned?.includes(userId) && {
+					unreadMentions: (chat.unreadMentions || []).filter((it) => it !== messageAction.id),
+				}),
 			};
 		}
 

@@ -24,6 +24,7 @@ import {
 	updateLastMessageInExternalChat,
 	updateUnreadCountAndMentionedByChatId,
 	upsertExternalChat,
+	withUnreadCounters,
 } from '../../../helpers/messenger';
 import { finishOnboardingTour, pauseOnboardingTour, prepareOnboardingTour, resumeOnboardingTour, stopOnboardingTour } from '../../onboardingTour';
 import { fetchAllExternalChats, fetchExternalChats, fetchExternalChatsPage, fetchExternalPinnedChats } from './actions';
@@ -112,12 +113,13 @@ export const externalChatSlice = createSlice({
 		// keeps its pin when the payload has none (see keepPinState), so a pinned chat changing status stays pinned.
 		addChatToActive(state, action: PayloadAction<IChat>) {
 			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			const newChat = withUnreadCounters(state.externalChats.items, chat);
 			// a chat lives in one status bucket only, otherwise lists combining them show it several times
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'active');
 			if (state.externalChats.items.active.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, chat);
+			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, newChat);
 			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
 		},
 		addChatToActiveIfDontExists(state, action: PayloadAction<IChat>) {
@@ -125,26 +127,29 @@ export const externalChatSlice = createSlice({
 				return;
 			}
 			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
-			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, chat);
+			const newChat = withUnreadCounters(state.externalChats.items, chat);
+			state.externalChats.items.active = insertExternalChat(state.externalChats.items.active, newChat);
 			state.externalChats.items.undistributed = state.externalChats.items.undistributed.filter((it) => it.id !== chat.id);
 			state.externalChats.items.inactive = state.externalChats.items.inactive.filter((it) => it.id !== chat.id);
 		},
 		addChatToInactive(state, action: PayloadAction<IChat>) {
 			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			const newChat = withUnreadCounters(state.externalChats.items, chat);
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'inactive');
 			if (state.externalChats.items.inactive.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.inactive = insertExternalChat(state.externalChats.items.inactive, chat);
+			state.externalChats.items.inactive = insertExternalChat(state.externalChats.items.inactive, newChat);
 			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
 		},
 		addChatToUndistributed(state, action: PayloadAction<IChat>) {
 			const chat = keepPinState(action.payload, findExternalChat(state.externalChats.items, action.payload.id));
+			const newChat = withUnreadCounters(state.externalChats.items, chat);
 			state.externalChats.items = removeChatFromOtherBuckets(state.externalChats.items, chat.id, 'undistributed');
 			if (state.externalChats.items.undistributed.findIndex((it) => it.id === chat.id) !== -1) {
 				return;
 			}
-			state.externalChats.items.undistributed = insertExternalChat(state.externalChats.items.undistributed, chat);
+			state.externalChats.items.undistributed = insertExternalChat(state.externalChats.items.undistributed, newChat);
 			state.externalChats.journalList.data = updateChatById(state.externalChats.journalList.data, chat);
 		},
 		// The user's pin of an external chat (a pin from this tab, or the pinChat socket event from another one):

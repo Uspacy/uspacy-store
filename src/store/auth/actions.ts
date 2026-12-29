@@ -25,6 +25,8 @@ export const getUrlToRedirectAfterOAuth = createAsyncThunk(
 export const getTariffsList = createAsyncThunk('auth/getTariffsList', async (_, { rejectWithValue }) => {
 	try {
 		const res = await uspacySdk.authService.getTariffsList();
+		// a proxy can answer 200 with a text: the tariffs loaded earlier must stay
+		if (!Array.isArray(res.data)) return rejectWithValue(new Error('The answer is not a list of tariffs'));
 		return res.data;
 	} catch (e) {
 		return rejectWithValue(e);
