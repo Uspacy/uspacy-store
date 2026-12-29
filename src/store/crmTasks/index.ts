@@ -671,6 +671,8 @@ const crmTasksReducer = createSlice({
 			state.calendars = action.payload;
 		},
 		[getCalendars.pending.type]: (state) => {
+			// the list belongs to one provider, so it must not outlive a request for another one
+			state.calendars = [];
 			state.loadingCalendars = true;
 			state.errorLoadingCalendars = null;
 		},
