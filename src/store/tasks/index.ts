@@ -403,42 +403,64 @@ const tasksReducer = createSlice({
 		},
 		[getTasksItemsByStage.fulfilled.type]: (
 			state,
-			action: PayloadAction<IResponseWithMeta<ITask>, string, { arg: { entityCode: string; stageId: number; stagesIds?: number[] } }>,
+			action: PayloadAction<IResponseWithMeta<ITask>, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
 		) => {
-			const { entityCode, stageId, stagesIds } = action.meta.arg;
-			state.kanban[entityCode].stages[stageId].data = [...state.kanban[entityCode].stages[stageId].data, ...action.payload.data];
-			state.kanban[entityCode].stages[stageId].loading = false;
-			state.kanban[entityCode].stages[stageId].meta = action.payload.meta;
-
-			if (stagesIds) {
-				Object.keys(state?.kanban?.[entityCode]?.stages || {}).forEach((key) => {
-					if (!stagesIds?.includes(Number(key))) delete state.kanban[entityCode].stages[key];
-				});
-			}
+			const { entityCode, stageId } = action.meta.arg;
+			const { requestId } = action.meta;
+			const stage = state.kanban[entityCode]?.stages?.[stageId];
+			// another board is opened or the list of the column is requested anew
+			if (!stage?.requestIds?.includes(requestId)) return;
+			stage.requestIds = stage.requestIds.filter((id) => id !== requestId);
+			stage.data = [...stage.data, ...action.payload.data];
+			stage.loading = !!stage.requestIds.length;
+			stage.meta = action.payload.meta;
 		},
 		[getTasksItemsByStage.pending.type]: (
 			state,
-			action: PayloadAction<unknown, string, { arg: { entityCode: string; stageId?: number; filters: Omit<ITasksParams, 'openDatePicker'> } }>,
+			action: PayloadAction<
+				unknown,
+				string,
+				{
+					arg: { entityCode: string; stageId?: number; stagesIds?: number[]; filters: Omit<ITasksParams, 'openDatePicker'> };
+					requestId: string;
+				}
+			>,
 		) => {
-			const { entityCode, stageId, filters } = action.meta.arg;
+			const { entityCode, stageId, stagesIds, filters } = action.meta.arg;
 			if (!state.kanban[entityCode]) state.kanban[entityCode] = { stages: {} };
-			state.kanban[entityCode].stages[stageId] = {
-				...state.kanban[entityCode].stages[stageId],
+			const { stages } = state.kanban[entityCode];
+
+			if (stagesIds) {
+				// all boards share one key: the columns of the previous board are removed here, its late answers must not touch the new one
+				Object.keys(stages).forEach((key) => {
+					if (!stagesIds.includes(Number(key))) delete stages[key];
+				});
+				// a delayed request of a column that is no longer on the board
+				if (!stagesIds.includes(stageId)) return;
+			}
+
+			const isFirstPage = filters.page === 1;
+			stages[stageId] = {
+				data: [],
+				...stages[stageId],
 				// page 1 means that we are fetching data for the first time and we need to clear the data
-				...(filters.page === 1 && { data: [], meta: undefined }),
+				...(isFirstPage && { data: [], meta: undefined }),
 				loading: true,
 				errorMessage: null,
+				requestIds: [...((!isFirstPage && stages[stageId]?.requestIds) || []), action.meta.requestId],
 			};
 		},
 		[getTasksItemsByStage.rejected.type]: (
 			state,
-			action: PayloadAction<IErrorsAxiosResponse, string, { arg: { entityCode: string; stageId: number } }>,
+			action: PayloadAction<IErrorsAxiosResponse, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
-			if (state?.kanban?.[entityCode]?.stages?.[stageId]) {
-				state.kanban[entityCode].stages[stageId].loading = false;
-				state.kanban[entityCode].stages[stageId].errorMessage = action.payload;
-			}
+			const { requestId } = action.meta;
+			const stage = state.kanban[entityCode]?.stages?.[stageId];
+			if (!stage?.requestIds?.includes(requestId)) return;
+			stage.requestIds = stage.requestIds.filter((id) => id !== requestId);
+			stage.loading = !!stage.requestIds.length;
+			stage.errorMessage = action.payload;
 		},
 		[createTask.fulfilled.type]: (
 			state,

@@ -130,6 +130,18 @@ const initialState = {
 	oAuthCode: '',
 } as IState;
 
+// the opened letter can be missing from the list: a link opens it before the list is loaded, or the list shows another page
+const countLetters = ({ letter, letters }: IState, ids: number[], isRead: boolean) =>
+	[letter, ...(letters.data || []).filter(({ id }) => id !== letter?.id)].filter((it) => it?.id && ids.includes(it.id) && !!it.is_read === isRead)
+		.length;
+
+const changeUnreadCount = (state: IState, folderId: number, diff: number) => {
+	state.folders.data = state.folders.data.map((folder) => {
+		if (folder?.id === folderId) return { ...folder, unread_message_count: Math.max(folder.unread_message_count + diff, 0) };
+		return folder;
+	});
+};
+
 const emailReducer = createSlice({
 	name: 'emailReducer',
 	initialState,
@@ -464,7 +476,7 @@ const emailReducer = createSlice({
 		[resendEmailLetter.fulfilled.type]: (state, action: PayloadAction<number>) => {
 			state.loadingResendLetter = false;
 			state.errorLoadingResendLetter = null;
-			state.letters.data = state.letters.data.map((letter) => {
+			state.letters.data = state.letters.data?.map((letter) => {
 				if (letter?.id === action.payload) return { ...letter, status: 'pending' };
 				return letter;
 			});
@@ -480,7 +492,7 @@ const emailReducer = createSlice({
 		[removeEmailLetter.fulfilled.type]: (state, action: PayloadAction<number>) => {
 			state.loadingDeletingLetter = false;
 			state.errorLoadingDeletingLetter = null;
-			state.letters.data = state.letters.data.filter((letter) => letter.id !== action.payload);
+			state.letters.data = state.letters.data?.filter((letter) => letter.id !== action.payload);
 			state.removedLetterIds = [action.payload];
 		},
 		[removeEmailLetter.pending.type]: (state) => {
@@ -494,14 +506,8 @@ const emailReducer = createSlice({
 		[removeEmailLetters.fulfilled.type]: (state, action: PayloadAction<IEmailMassActionsResponse>) => {
 			state.loadingDeletingLetters = false;
 			state.errorLoadingDeletingLetters = null;
-			state.folders.data = state.folders.data.map((folder) => {
-				if (folder?.id === action.payload.folderId) {
-					const readIds = state.letters.data.filter((letter) => action.payload.list_ids.includes(letter.id) && !letter.is_read).length;
-					return { ...folder, unread_message_count: folder.unread_message_count - readIds };
-				}
-				return folder;
-			});
-			state.letters.data = state.letters.data.filter((letter) => !action.payload.list_ids.includes(letter.id));
+			changeUnreadCount(state, action.payload.folderId, -countLetters(state, action.payload.list_ids, false));
+			state.letters.data = state.letters.data?.filter((letter) => !action.payload.list_ids.includes(letter.id));
 			state.removedLetterIds = action.payload.ids;
 		},
 		[removeEmailLetters.pending.type]: (state) => {
@@ -515,14 +521,8 @@ const emailReducer = createSlice({
 		[readEmailLetters.fulfilled.type]: (state, action: PayloadAction<IEmailMassActionsResponse>) => {
 			state.loadingIsReadStatus = false;
 			state.errorLoadingIsReadStatus = null;
-			state.folders.data = state.folders.data.map((folder) => {
-				if (folder?.id === action.payload.folderId) {
-					const readIds = state.letters.data.filter((letter) => action.payload.list_ids.includes(letter.id) && !letter.is_read).length;
-					return { ...folder, unread_message_count: folder.unread_message_count - readIds };
-				}
-				return folder;
-			});
-			state.letters.data = state.letters.data.map((letter) => {
+			changeUnreadCount(state, action.payload.folderId, -countLetters(state, action.payload.list_ids, false));
+			state.letters.data = state.letters.data?.map((letter) => {
 				if (action.payload.list_ids.includes(letter.id)) return { ...letter, is_read: true };
 				return letter;
 			});
@@ -541,14 +541,8 @@ const emailReducer = createSlice({
 		[unreadEmailLetters.fulfilled.type]: (state, action: PayloadAction<IEmailMassActionsResponse>) => {
 			state.loadingIsReadStatus = false;
 			state.errorLoadingIsReadStatus = null;
-			state.folders.data = state.folders.data.map((folder) => {
-				if (folder?.id === action.payload.folderId) {
-					const unreadIds = state.letters.data.filter((letter) => action.payload.list_ids.includes(letter.id) && letter.is_read).length;
-					return { ...folder, unread_message_count: folder.unread_message_count + unreadIds };
-				}
-				return folder;
-			});
-			state.letters.data = state.letters.data.map((letter) => {
+			changeUnreadCount(state, action.payload.folderId, countLetters(state, action.payload.list_ids, true));
+			state.letters.data = state.letters.data?.map((letter) => {
 				if (action.payload.list_ids.includes(letter.id)) return { ...letter, is_read: false };
 				return letter;
 			});
@@ -567,14 +561,9 @@ const emailReducer = createSlice({
 		[moveLetters.fulfilled.type]: (state, action: PayloadAction<IEmailMassActionsResponse>) => {
 			state.loadingMoveLetter = false;
 			state.errorLoadingMoveLetter = null;
-			state.folders.data = state.folders.data.map((folder) => {
-				if (folder?.id === action.payload.folderId) {
-					const readIds = state.letters.data.filter((letter) => action.payload.list_ids.includes(letter.id) && !letter.is_read).length;
-					return { ...folder, unread_message_count: folder.unread_message_count - readIds };
-				}
-				return folder;
-			});
-			state.letters.data = state.letters.data.filter((letter) => !action.payload.list_ids.includes(letter.id));
+			// folderId is the folder the letters are moved to
+			changeUnreadCount(state, action.payload.folderId, countLetters(state, action.payload.list_ids, false));
+			state.letters.data = state.letters.data?.filter((letter) => !action.payload.list_ids.includes(letter.id));
 			state.removedLetterIds = action.payload.ids;
 		},
 		[moveLetters.pending.type]: (state) => {
