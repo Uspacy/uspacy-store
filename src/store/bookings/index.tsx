@@ -3,7 +3,7 @@ import { ECreateEntity, IBooking } from '@uspacy/sdk/lib/models/booking';
 import { IResource } from '@uspacy/sdk/lib/models/resources';
 
 import { prepareResourceInToBooking } from '../../helpers/prepareData';
-import { getBookings } from './actions';
+import { BOOKINGS_PER_PAGE, getBookings } from './actions';
 import { IBookingMeta, IState, SecondLevelKeys, ThirdLevelKeys, UpdateBookingPayload } from './types';
 
 const initialBookingState: IBooking = {
@@ -67,6 +67,7 @@ const initialState: IState = {
 	invalidBookingFields: [],
 	bookingList: [],
 	loading: false,
+	nextPageRequestId: null,
 	loadingDetail: false,
 	meta: {
 		currentPage: 0,
@@ -75,6 +76,23 @@ const initialState: IState = {
 		totalActiveForUser: 0,
 		totalPages: 0,
 	},
+};
+
+interface PageRequestMeta {
+	arg?: number;
+	requestId: string;
+}
+
+/**
+ * Adding and removing a booking moves the rest of them between the pages of the backend,
+ * so the next page is counted from the bookings that are already in the list
+ */
+const getPages = (loaded: number, total: number, currentPage: number): Pick<IBookingMeta, 'currentPage' | 'totalPages'> => {
+	const totalPages = Math.ceil(total / BOOKINGS_PER_PAGE);
+	return {
+		totalPages,
+		currentPage: loaded >= total ? totalPages : Math.min(currentPage, Math.floor(loaded / BOOKINGS_PER_PAGE)),
+	};
 };
 
 const bookingsReducer = createSlice({
@@ -122,21 +140,33 @@ const bookingsReducer = createSlice({
 			state.booking = initialBookingState;
 		},
 		addBooking: (state, action: PayloadAction<IBooking>) => {
-			state.bookingList.push(action.payload);
+			// the list comes from the backend sorted from the newest
+			state.bookingList.unshift(action.payload);
+			state.nextPageRequestId = null;
+			const total = state.meta.total + 1;
 			state.meta = {
 				...state.meta,
-				total: state.meta.total + 1,
+				...getPages(state.bookingList.length, total, state.meta.currentPage),
+				total,
 				totalActiveByPortal: state.meta.totalActiveByPortal + 1,
 				totalActiveForUser: state.meta.totalActiveForUser + 1,
 			};
 		},
 		removeBooking: (state, action: PayloadAction<IBooking['id']>) => {
+			// a booking opened by a link may be on a page that is not loaded yet
+			const removedBooking = [...state.bookingList, state.booking].find((booking) => booking.id === action.payload);
+			if (!removedBooking) return;
+
+			const removedActive = removedBooking.active ? 1 : 0;
 			state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
+			state.nextPageRequestId = null;
+			const total = state.meta.total - 1;
 			state.meta = {
 				...state.meta,
-				total: state.meta.total - 1,
-				totalActiveByPortal: state.meta.totalActiveByPortal - 1,
-				totalActiveForUser: state.meta.totalActiveForUser - 1,
+				...getPages(state.bookingList.length, total, state.meta.currentPage),
+				total,
+				totalActiveByPortal: state.meta.totalActiveByPortal - removedActive,
+				totalActiveForUser: state.meta.totalActiveForUser - removedActive,
 			};
 		},
 		setLoadingDetail: (state, action: PayloadAction<boolean>) => {
@@ -145,8 +175,11 @@ const bookingsReducer = createSlice({
 		updateBookingInList: (state, action: PayloadAction<{ booking: IBooking; isChangeActive?: boolean }>) => {
 			const { booking, isChangeActive } = action.payload;
 			const bookingIndex = state.bookingList.findIndex((it) => it.id === booking.id);
-			state.bookingList[bookingIndex] = booking;
+			// the counters change even for a booking on a page that is not loaded yet
+			if (bookingIndex !== -1) state.bookingList[bookingIndex] = booking;
+
 			if (isChangeActive) {
+				state.nextPageRequestId = null;
 				if (booking.active) {
 					state.meta = {
 						...state.meta,
@@ -167,17 +200,34 @@ const bookingsReducer = createSlice({
 		},
 	},
 	extraReducers: {
-		[getBookings.fulfilled.type]: (state, action: PayloadAction<{ data: IResource[]; meta: IBookingMeta }>) => {
+		[getBookings.fulfilled.type]: (state, action: PayloadAction<{ data: IResource[]; meta: IBookingMeta }, string, PageRequestMeta>) => {
 			const { data, meta } = action.payload;
-			state.loading = false;
-			state.bookingList = Array.isArray(data) ? data.map((resource) => prepareResourceInToBooking(resource)) : [];
+			const bookings = Array.isArray(data) ? data.map((resource) => prepareResourceInToBooking(resource)) : [];
+
+			if (!action.meta.arg) {
+				state.loading = false;
+				state.bookingList = bookings;
+				state.meta = meta;
+				return;
+			}
+
+			// the list was changed or loaded again during the request, so its page and counters are out of date
+			if (action.meta.requestId !== state.nextPageRequestId) return;
+
+			state.nextPageRequestId = null;
+			const loadedIds = new Set(state.bookingList.map(({ id }) => id));
+			state.bookingList.push(...bookings.filter(({ id }) => !loadedIds.has(id)));
 			state.meta = meta;
 		},
-		[getBookings.pending.type]: (state) => {
-			state.loading = true;
+		[getBookings.pending.type]: (state, action: PayloadAction<undefined, string, PageRequestMeta>) => {
+			const { arg: page, requestId } = action.meta;
+			state.nextPageRequestId = page ? requestId : null;
+			if (!page) state.loading = true;
 		},
-		[getBookings.rejected.type]: (state) => {
-			state.loading = false;
+		[getBookings.rejected.type]: (state, action: PayloadAction<unknown, string, PageRequestMeta>) => {
+			const { arg: page, requestId } = action.meta;
+			if (!page) state.loading = false;
+			else if (requestId === state.nextPageRequestId) state.nextPageRequestId = null;
 		},
 	},
 });
