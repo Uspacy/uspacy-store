@@ -5,6 +5,8 @@ export interface IState {
 	invalidBookingFields: unknown[];
 	bookingList: IBooking[];
 	loading: boolean;
+	// the request of the next page, null when nothing is loading or the list was changed during the request
+	nextPageRequestId: string | null;
 	loadingDetail: boolean;
 	meta: IBookingMeta;
 }
