@@ -1,3 +1,5 @@
+import { RUBICON_APPROVAL_LIST_PATH } from './rubiconApprovalPath';
+
 const ORIGIN_RE = /^([a-z]+:\/\/[^/]+)(\/.*)?$/i;
 const STRIP_HASH_RE = /#.*$/;
 const STRIP_QUERY_RE = /\?.*$/;
@@ -18,6 +20,7 @@ const CRM_ENTITY_WITH_ID_RE = /^crm\/[^/]+\/[^/]+$/;
 const TASKS_WITH_ID_RE = /^tasks\/[^/]+$/;
 const EMAIL_LETTER_RE = /^(?:.*\/)?email\/letter\/[^/]+$/;
 const RUBICON_PRRO_DRAWER_RE = /^u-prro\/\w+-(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/create)?$/i;
+const RUBICON_APPROVAL_DRAWER_RE = /^u-approval\/\w+-\d+$/;
 
 type Options = { keepOrigin?: boolean; keepQuery?: boolean };
 
@@ -73,6 +76,10 @@ export const getParentUrl = (rawUrl: string, { keepOrigin = true, keepQuery = fa
 
 	if (RUBICON_PRRO_DRAWER_RE.test(clean)) {
 		return base('/u-prro');
+	}
+
+	if (RUBICON_APPROVAL_DRAWER_RE.test(clean)) {
+		return base(RUBICON_APPROVAL_LIST_PATH);
 	}
 
 	return base('/' + clean);

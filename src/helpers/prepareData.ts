@@ -38,7 +38,7 @@ export const prepareBookingInToResources = (booking: IBooking): IResource => {
 };
 
 export const prepareResourceInToBooking = (resource: IResource): IBooking => {
-	const { name, config, id, entryPoint, active } = resource;
+	const { name, config, id, entryPoint, active, userId } = resource;
 	const { crmEntity, fields } = config;
 	const otherUserData = config.other?.find((it) => it.key === 'userData')?.value || {};
 	const { ...otherGeneral } = config.other?.find((it) => it.key === 'general')?.value || {};
@@ -49,6 +49,7 @@ export const prepareResourceInToBooking = (resource: IResource): IBooking => {
 		id,
 		entryPoint,
 		active,
+		userId,
 		general: {
 			name,
 			...otherGeneral,
