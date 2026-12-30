@@ -152,47 +152,44 @@ const bookingsReducer = createSlice({
 				totalActiveForUser: state.meta.totalActiveForUser + 1,
 			};
 		},
-		removeBooking: (state, action: PayloadAction<IBooking['id']>) => {
-			// a booking opened by a link may be on a page that is not loaded yet
-			const removedBooking = [...state.bookingList, state.booking].find((booking) => booking.id === action.payload);
-			if (!removedBooking) return;
+		removeBooking: {
+			// an admin can remove a booking of a colleague, it is not one of their own active bookings
+			prepare: (id: IBooking['id'], isOwner = true) => ({ payload: id, meta: { isOwner } }),
+			reducer: (state, action: PayloadAction<IBooking['id'], string, { isOwner: boolean }>) => {
+				// a booking opened by a link may be on a page that is not loaded yet
+				const removedBooking = [...state.bookingList, state.booking].find((booking) => booking.id === action.payload);
+				if (!removedBooking) return;
 
-			const removedActive = removedBooking.active ? 1 : 0;
-			state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
-			state.nextPageRequestId = null;
-			const total = state.meta.total - 1;
-			state.meta = {
-				...state.meta,
-				...getPages(state.bookingList.length, total, state.meta.currentPage),
-				total,
-				totalActiveByPortal: state.meta.totalActiveByPortal - removedActive,
-				totalActiveForUser: state.meta.totalActiveForUser - removedActive,
-			};
+				const removedActive = removedBooking.active ? 1 : 0;
+				state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
+				state.nextPageRequestId = null;
+				const total = state.meta.total - 1;
+				state.meta = {
+					...state.meta,
+					...getPages(state.bookingList.length, total, state.meta.currentPage),
+					total,
+					totalActiveByPortal: state.meta.totalActiveByPortal - removedActive,
+					totalActiveForUser: state.meta.totalActiveForUser - (action.meta.isOwner ? removedActive : 0),
+				};
+			},
 		},
 		setLoadingDetail: (state, action: PayloadAction<boolean>) => {
 			state.loadingDetail = action.payload;
 		},
-		updateBookingInList: (state, action: PayloadAction<{ booking: IBooking; isChangeActive?: boolean }>) => {
-			const { booking, isChangeActive } = action.payload;
+		updateBookingInList: (state, action: PayloadAction<{ booking: IBooking; isChangeActive?: boolean; isOwner?: boolean }>) => {
+			const { booking, isChangeActive, isOwner = true } = action.payload;
 			const bookingIndex = state.bookingList.findIndex((it) => it.id === booking.id);
 			// the counters change even for a booking on a page that is not loaded yet
 			if (bookingIndex !== -1) state.bookingList[bookingIndex] = booking;
 
 			if (isChangeActive) {
+				const change = booking.active ? 1 : -1;
 				state.nextPageRequestId = null;
-				if (booking.active) {
-					state.meta = {
-						...state.meta,
-						totalActiveByPortal: state.meta.totalActiveByPortal + 1,
-						totalActiveForUser: state.meta.totalActiveForUser + 1,
-					};
-				} else {
-					state.meta = {
-						...state.meta,
-						totalActiveByPortal: state.meta.totalActiveByPortal - 1,
-						totalActiveForUser: state.meta.totalActiveForUser - 1,
-					};
-				}
+				state.meta = {
+					...state.meta,
+					totalActiveByPortal: state.meta.totalActiveByPortal + change,
+					totalActiveForUser: state.meta.totalActiveForUser + (isOwner ? change : 0),
+				};
 			}
 		},
 		setInvalidBookingFields: (state, action: PayloadAction<unknown[]>) => {
