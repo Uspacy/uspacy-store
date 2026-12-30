@@ -155,11 +155,13 @@ const bookingsReducer = createSlice({
 		removeBooking: {
 			// an admin can remove a booking of a colleague, it is not one of their own active bookings
 			prepare: (id: IBooking['id'], isOwner = true) => ({ payload: id, meta: { isOwner } }),
-			reducer: (state, action: PayloadAction<IBooking['id'], string, { isOwner: boolean }>) => {
+			reducer: (state, action: PayloadAction<IBooking['id'], string, { isOwner: boolean } | undefined>) => {
 				// a booking opened by a link may be on a page that is not loaded yet
 				const removedBooking = [...state.bookingList, state.booking].find((booking) => booking.id === action.payload);
 				if (!removedBooking) return;
 
+				// an app built with an older version of the store sends the action without the meta
+				const isOwner = action.meta?.isOwner ?? true;
 				const removedActive = removedBooking.active ? 1 : 0;
 				state.bookingList = state.bookingList.filter((booking) => booking.id !== action.payload);
 				state.nextPageRequestId = null;
@@ -169,7 +171,7 @@ const bookingsReducer = createSlice({
 					...getPages(state.bookingList.length, total, state.meta.currentPage),
 					total,
 					totalActiveByPortal: state.meta.totalActiveByPortal - removedActive,
-					totalActiveForUser: state.meta.totalActiveForUser - (action.meta.isOwner ? removedActive : 0),
+					totalActiveForUser: state.meta.totalActiveForUser - (isOwner ? removedActive : 0),
 				};
 			},
 		},
