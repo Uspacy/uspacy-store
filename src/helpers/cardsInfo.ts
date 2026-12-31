@@ -15,15 +15,45 @@ interface TypeSubscription {
 	filter?: (event: CardEvent) => boolean;
 }
 
+/** The same record may be registered by several places at once, it stays until the last of them is gone */
+class CountedSet {
+	private readonly counts = new Map<string, number>();
+
+	add(value: string): () => void {
+		this.counts.set(value, (this.counts.get(value) ?? 0) + 1);
+		let isActive = true;
+
+		return () => {
+			if (!isActive) return;
+			isActive = false;
+			const left = (this.counts.get(value) ?? 0) - 1;
+			if (left > 0) this.counts.set(value, left);
+			else this.counts.delete(value);
+		};
+	}
+
+	has(value: string): boolean {
+		return this.counts.has(value);
+	}
+
+	values(): string[] {
+		return Array.from(this.counts.keys());
+	}
+
+	clear(): void {
+		this.counts.clear();
+	}
+}
+
 export class CardsByEvents {
 	private readonly listenersByEntityKey = new Map<string, Set<CardEventListener>>();
 	private readonly listenersByType = new Map<string, Set<TypeSubscription>>();
-	private readonly registeredEntities = new Set<string>();
-	private readonly kanbanStages = new Map<string, Set<string>>();
+	private readonly registeredEntities = new CountedSet();
+	private readonly kanbanStages = new Map<string, CountedSet>();
 	private readonly kanbanFilterParams = new Map<string, object>();
 	private readonly tableFilterParams = new Map<string, object>();
-	// entityType -> Map<parentEntityType, Set<parentEntityId>>
-	private readonly relatedEntityWatchers = new Map<string, Map<string, Set<string>>>();
+	// entityType -> Map<parentEntityType, ids of parents>
+	private readonly relatedEntityWatchers = new Map<string, Map<string, CountedSet>>();
 	// entityType -> Set<entityId> — pending items in ConnectedEntitiesTable
 	private readonly activePendingRelatedIds = new Map<string, Set<string>>();
 	// "entityType-entityId" -> listeners — timeline subscribers per parent entity
@@ -53,12 +83,7 @@ export class CardsByEvents {
 	}
 
 	registerEntity(entityType: string, entityId: string): () => void {
-		const entityKey = this.buildEntityKey(entityType, entityId);
-		this.registeredEntities.add(entityKey);
-
-		return () => {
-			this.registeredEntities.delete(entityKey);
-		};
+		return this.registeredEntities.add(this.buildEntityKey(entityType, entityId));
 	}
 
 	subscribeToType(entityType: string, handler: CardEventListener, filter?: (event: CardEvent) => boolean): () => void {
@@ -80,19 +105,9 @@ export class CardsByEvents {
 	}
 
 	registerKanbanStage(entityCode: string, stageId: string): () => void {
-		const stages = this.kanbanStages.get(entityCode) ?? new Set<string>();
-		stages.add(stageId);
+		const stages = this.kanbanStages.get(entityCode) ?? new CountedSet();
 		this.kanbanStages.set(entityCode, stages);
-
-		return () => {
-			const currentStages = this.kanbanStages.get(entityCode);
-			if (!currentStages) return;
-
-			currentStages.delete(stageId);
-			if (currentStages.size === 0) {
-				this.kanbanStages.delete(entityCode);
-			}
-		};
+		return stages.add(stageId);
 	}
 
 	setKanbanFilterParams(entityCode: string, params: object): void {
@@ -120,21 +135,11 @@ export class CardsByEvents {
 	}
 
 	registerRelatedEntityInterest(entityType: string, parentEntityType: string, parentEntityId: string): () => void {
-		const byParent = this.relatedEntityWatchers.get(entityType) ?? new Map<string, Set<string>>();
-		const ids = byParent.get(parentEntityType) ?? new Set<string>();
-		ids.add(parentEntityId);
+		const byParent = this.relatedEntityWatchers.get(entityType) ?? new Map<string, CountedSet>();
+		const ids = byParent.get(parentEntityType) ?? new CountedSet();
 		byParent.set(parentEntityType, ids);
 		this.relatedEntityWatchers.set(entityType, byParent);
-
-		return () => {
-			const currentByParent = this.relatedEntityWatchers.get(entityType);
-			if (!currentByParent) return;
-			const currentIds = currentByParent.get(parentEntityType);
-			if (!currentIds) return;
-			currentIds.delete(parentEntityId);
-			if (currentIds.size === 0) currentByParent.delete(parentEntityType);
-			if (currentByParent.size === 0) this.relatedEntityWatchers.delete(entityType);
-		};
+		return ids.add(parentEntityId);
 	}
 
 	isRelatedEntityCreateRelevant(entityType: string, payload: Record<string, any>): boolean {
@@ -296,10 +301,10 @@ export class CardsByEvents {
 		timelineSubscribers: Record<string, number>;
 	} {
 		return {
-			registeredEntities: Array.from(this.registeredEntities),
+			registeredEntities: this.registeredEntities.values(),
 			entitySubscribers: Object.fromEntries(Array.from(this.listenersByEntityKey.entries()).map(([key, listeners]) => [key, listeners.size])),
 			typeSubscribers: Object.fromEntries(Array.from(this.listenersByType.entries()).map(([type, listeners]) => [type, listeners.size])),
-			kanbanStages: Object.fromEntries(Array.from(this.kanbanStages.entries()).map(([entityCode, stages]) => [entityCode, Array.from(stages)])),
+			kanbanStages: Object.fromEntries(Array.from(this.kanbanStages.entries()).map(([entityCode, stages]) => [entityCode, stages.values()])),
 			timelineSubscribers: Object.fromEntries(Array.from(this.timelineSubscribers.entries()).map(([key, listeners]) => [key, listeners.size])),
 		};
 	}

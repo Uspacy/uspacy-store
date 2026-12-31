@@ -6,6 +6,7 @@ import { ITask, ITasksParams, taskType } from '@uspacy/sdk/lib/models/tasks';
 import { IMassActions } from '@uspacy/sdk/lib/services/TasksService/dto/mass-actions.dto';
 import cloneDeep from 'lodash/cloneDeep';
 
+import { finishRequest, getColumnMeta, hasRequests, isTotalLive, startRequest } from '../../helpers/listRequests';
 import { fillTheString } from '../../helpers/stringsHelper';
 import {
 	createTask,
@@ -15,6 +16,7 @@ import {
 	deleteTasksField,
 	deleteTasksListValues,
 	getHierarchies,
+	getHierarchyPage,
 	getOneTimeTemplates,
 	getRecurringTemplates,
 	getTasks,
@@ -30,6 +32,8 @@ import {
 	updateTasksListValues,
 	updateTaskStatus,
 } from './actions';
+import { getTreeKey, placeInTree, removeFromTree, ROOT, setPage } from './hierarchy';
+import { applyTaskChanges, ILiveTaskChange, removeFromStages, removeFromTable, syncTreeTotal } from './liveChanges';
 import { IDeleteTaskPayload, IMoveCardsData, IState } from './types';
 
 const initialState = {
@@ -39,6 +43,9 @@ const initialState = {
 		aborted: false,
 	},
 	pendingNewItems: {} as Record<string, ITask[]>,
+	listRequests: {},
+	hierarchy: null,
+	deletedHere: {},
 	kanban: {},
 	addedTask: {},
 	addedToKanbanTask: {},
@@ -102,10 +109,59 @@ const ensureMeta = (state: IState): IMeta => {
 	return state.meta;
 };
 
+type RequestMeta = { requestId?: string };
+type ListMeta = RequestMeta & { arg?: { params?: { page?: number } } };
+
+const startList = (state: IState, action: { meta?: RequestMeta }) => {
+	state.loadingTasks = true;
+	state.errorLoadingTasks = null;
+	state.listRequests ??= {};
+	startRequest(state.listRequests, action.meta?.requestId);
+};
+
+/** false = the list has been asked for again, this response is not for it any more */
+const finishList = (state: IState, action: { meta?: RequestMeta; payload?: { aborted?: boolean } }, isLoaded = true) =>
+	finishRequest(state.listRequests, action.meta?.requestId, isLoaded && !action.payload?.aborted);
+
+/** The server sends no meta with an empty page. An empty first page means that nothing is found */
+const isNothingFound = (payload: IResponseWithMeta<ITask>, page?: number) => !payload.meta && payload.data?.length === 0 && !(page > 1);
+
+const saveList = (state: IState, action: PayloadAction<IResponseWithMeta<ITask>, string, ListMeta>, type: taskType) => {
+	const { payload } = action;
+	if (payload.aborted) return;
+	const meta = isNothingFound(payload, action.meta?.arg?.params?.page)
+		? { ...ensureMeta(state), total: 0, currentPage: 1, lastPage: 1 }
+		: payload.meta;
+	state.tasks = { ...payload, meta };
+	state.meta = meta ?? state.meta;
+	state.pendingNewItems[type] = [];
+};
+
+const failList = (state: IState, action: { meta?: RequestMeta; payload?: IErrorsAxiosResponse }) => {
+	if (!finishList(state, action as { meta?: RequestMeta }, false)) return;
+	state.loadingTasks = false;
+	state.errorLoadingTasks = action.payload;
+};
+
+/** Own change of a task: the answer has the whole task, so its place in the tree is known */
+const saveInTree = (state: IState, task?: ITask) => {
+	if (!state.hierarchy || !task?.id) return;
+	placeInTree(state.hierarchy, task, getTreeKey(state.hierarchy, task));
+	syncTreeTotal(state);
+};
+
 const tasksReducer = createSlice({
 	name: 'tasksReducer',
 	initialState,
 	reducers: {
+		/** Everything that one batch of socket events changes on the screen */
+		applyLiveTaskChanges: (state, action: PayloadAction<ILiveTaskChange[]>) => {
+			applyTaskChanges(state, action.payload);
+		},
+		/** The view of nested tasks is closed */
+		clearHierarchy: (state) => {
+			state.hierarchy = null;
+		},
 		setTasks: (state, action: PayloadAction<IResponseWithMeta<ITask>>) => {
 			state.tasks = action.payload;
 		},
@@ -338,92 +394,103 @@ const tasksReducer = createSlice({
 		},
 	},
 	extraReducers: {
-		[getTasks.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>>) => {
+		[getTasks.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>, string, ListMeta>) => {
+			if (!finishList(state, action)) return;
 			state.loadingTasks = action.payload.aborted;
 			state.errorLoadingTasks = null;
-			if (state.isTable) {
-				state.tasks = action.payload.aborted ? state.tasks : action.payload;
-				state.meta = action.payload.aborted ? state.meta : action.payload.meta ?? state.meta;
-				if (!action.payload.aborted) state.pendingNewItems['task'] = [];
-			}
+			if (state.isTable) saveList(state, action, 'task');
 		},
-		[getTasks.pending.type]: (state) => {
-			state.loadingTasks = true;
-			state.errorLoadingTasks = null;
-		},
-		[getTasks.rejected.type]: (state, action: PayloadAction<IErrorsAxiosResponse>) => {
-			state.loadingTasks = false;
-			state.errorLoadingTasks = action.payload;
-		},
-		[getRecurringTemplates.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>>) => {
+		[getTasks.pending.type]: startList,
+		[getTasks.rejected.type]: failList,
+		[getRecurringTemplates.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>, string, ListMeta>) => {
+			if (!finishList(state, action)) return;
 			state.loadingTasks = action.payload.aborted;
 			state.errorLoadingTasks = null;
-			state.tasks = action.payload.aborted ? state.tasks : action.payload;
-			state.meta = action.payload.aborted ? state.meta : action.payload.meta ?? state.meta;
-			if (!action.payload.aborted) state.pendingNewItems['recurring'] = [];
+			saveList(state, action, 'recurring');
 		},
-		[getRecurringTemplates.pending.type]: (state) => {
-			state.loadingTasks = true;
-			state.errorLoadingTasks = null;
-		},
-		[getRecurringTemplates.rejected.type]: (state, action: PayloadAction<IErrorsAxiosResponse>) => {
-			state.loadingTasks = false;
-			state.errorLoadingTasks = action.payload;
-		},
-		[getOneTimeTemplates.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>>) => {
+		[getRecurringTemplates.pending.type]: startList,
+		[getRecurringTemplates.rejected.type]: failList,
+		[getOneTimeTemplates.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>, string, ListMeta>) => {
+			if (!finishList(state, action)) return;
 			state.loadingTasks = action.payload.aborted;
 			state.errorLoadingTasks = null;
-			state.tasks = action.payload.aborted ? state.tasks : action.payload;
-			state.meta = action.payload.aborted ? state.meta : action.payload.meta ?? state.meta;
-			if (!action.payload.aborted) state.pendingNewItems['one_time'] = [];
+			saveList(state, action, 'one_time');
 		},
-		[getOneTimeTemplates.pending.type]: (state) => {
-			state.loadingTasks = true;
-			state.errorLoadingTasks = null;
-		},
-		[getOneTimeTemplates.rejected.type]: (state, action: PayloadAction<IErrorsAxiosResponse>) => {
-			state.loadingTasks = false;
-			state.errorLoadingTasks = action.payload;
-		},
-		[getHierarchies.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>>) => {
+		[getOneTimeTemplates.pending.type]: startList,
+		[getOneTimeTemplates.rejected.type]: failList,
+		[getHierarchies.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<ITask>, string, RequestMeta>) => {
+			if (!finishList(state, action)) return;
 			state.loadingTasks = action.payload.aborted;
 			state.errorLoadingTasks = null;
-			if (state.isHierarchy) {
-				state.tasks = action.payload.aborted ? state.tasks : action.payload;
-				state.meta = action.payload.aborted ? state.meta : action.payload.meta ?? state.meta;
-			}
+			if (!state.isHierarchy || action.payload.aborted) return;
+			state.tasks = action.payload;
+			state.meta = action.payload.meta ?? state.meta;
+			if (state.hierarchy) setPage(state.hierarchy, ROOT, action.payload.data ?? [], state.meta?.total ?? 0, state.listRequests.countedAt);
+			syncTreeTotal(state);
 		},
-		[getHierarchies.pending.type]: (state) => {
-			state.loadingTasks = true;
-			state.errorLoadingTasks = null;
+		[getHierarchies.pending.type]: (state, action: PayloadAction<unknown, string, RequestMeta & { arg: { withTree?: boolean } }>) => {
+			startList(state, action);
+			state.hierarchy = action.meta.arg.withTree ? { tasks: {}, lists: {} } : null;
 		},
-		[getHierarchies.rejected.type]: (state, action: PayloadAction<IErrorsAxiosResponse>) => {
-			state.loadingTasks = false;
-			state.errorLoadingTasks = action.payload;
+		[getHierarchies.rejected.type]: failList,
+		[getHierarchyPage.fulfilled.type]: (
+			state,
+			action: PayloadAction<IResponseWithMeta<ITask>, string, RequestMeta & { arg: { parentId?: string } }>,
+		) => {
+			const key = action.meta.arg.parentId ?? ROOT;
+			const list = state.hierarchy?.lists[key];
+			const sentAt = list?.requests?.[action.meta.requestId];
+			// the total of children comes only with their parent, a page does not count them again
+			if (!finishRequest(list, action.meta.requestId, false)) return;
+			list.loading = false;
+			list.isPageFailed = !action.payload?.data;
+			if (list.isPageFailed) return;
+			setPage(state.hierarchy, key, action.payload.data, key === ROOT ? action.payload.meta?.total : undefined, sentAt);
+			syncTreeTotal(state);
+		},
+		[getHierarchyPage.pending.type]: (state, action: PayloadAction<unknown, string, RequestMeta & { arg: { parentId?: string } }>) => {
+			const list = state.hierarchy?.lists[action.meta.arg.parentId ?? ROOT];
+			if (!list) return;
+			list.loading = true;
+			list.isPageFailed = false;
+			startRequest(list, action.meta.requestId, false);
+		},
+		[getHierarchyPage.rejected.type]: (state, action: PayloadAction<unknown, string, RequestMeta & { arg: { parentId?: string } }>) => {
+			const list = state.hierarchy?.lists[action.meta.arg.parentId ?? ROOT];
+			if (!finishRequest(list, action.meta.requestId, false)) return;
+			list.loading = false;
+			list.isPageFailed = true;
 		},
 		[getTasksItemsByStage.fulfilled.type]: (
 			state,
-			action: PayloadAction<IResponseWithMeta<ITask>, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
+			action: PayloadAction<
+				IResponseWithMeta<ITask>,
+				string,
+				RequestMeta & { arg: { entityCode: string; stageId: number; filters?: ITasksParams } }
+			>,
 		) => {
-			const { entityCode, stageId } = action.meta.arg;
-			const { requestId } = action.meta;
-			const stage = state.kanban[entityCode]?.stages?.[stageId];
+			const { entityCode, stageId, filters } = action.meta.arg;
+			const stage = state.kanban?.[entityCode]?.stages?.[stageId];
+			const isLive = !!stage?.meta && isTotalLive(stage);
 			// another board is opened or the list of the column is requested anew
-			if (!stage?.requestIds?.includes(requestId)) return;
-			stage.requestIds = stage.requestIds.filter((id) => id !== requestId);
-			stage.data = [...stage.data, ...action.payload.data];
-			stage.loading = !!stage.requestIds.length;
-			stage.meta = action.payload.meta;
+			if (!finishRequest(stage, action.meta.requestId, !isLive)) return;
+			stage.loading = hasRequests(stage);
+
+			// cards that came by events while the page was loading are in the answer too
+			const loaded = filters?.page === 1 ? [] : stage.data ?? [];
+			const known = new Set(loaded.map((task) => String(task?.id)));
+			stage.data = [...loaded, ...(action.payload.data ?? []).filter((task) => !known.has(String(task?.id)))];
+			const isEmptyPage = !action.payload.meta && action.payload.data?.length === 0;
+			const answer = isEmptyPage ? { ...initialState.meta, ...stage.meta, total: stage.data.length } : action.payload.meta;
+			const meta = isLive && !isEmptyPage ? { ...answer, total: stage.meta.total } : answer;
+			stage.meta = getColumnMeta(meta, filters, stage.data.length);
 		},
 		[getTasksItemsByStage.pending.type]: (
 			state,
 			action: PayloadAction<
 				unknown,
 				string,
-				{
-					arg: { entityCode: string; stageId?: number; stagesIds?: number[]; filters: Omit<ITasksParams, 'openDatePicker'> };
-					requestId: string;
-				}
+				RequestMeta & { arg: { entityCode: string; stageId?: number; stagesIds?: number[]; filters: Omit<ITasksParams, 'openDatePicker'> } }
 			>,
 		) => {
 			const { entityCode, stageId, stagesIds, filters } = action.meta.arg;
@@ -440,26 +507,25 @@ const tasksReducer = createSlice({
 			}
 
 			const isFirstPage = filters.page === 1;
-			stages[stageId] = {
+			const stage = {
 				data: [],
 				...stages[stageId],
 				// page 1 means that we are fetching data for the first time and we need to clear the data
 				...(isFirstPage && { data: [], meta: undefined }),
 				loading: true,
 				errorMessage: null,
-				requestIds: [...((!isFirstPage && stages[stageId]?.requestIds) || []), action.meta.requestId],
 			};
+			startRequest(stage, action.meta.requestId, isFirstPage);
+			stages[stageId] = stage;
 		},
 		[getTasksItemsByStage.rejected.type]: (
 			state,
-			action: PayloadAction<IErrorsAxiosResponse, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
+			action: PayloadAction<IErrorsAxiosResponse, string, RequestMeta & { arg: { entityCode: string; stageId: number } }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
-			const { requestId } = action.meta;
-			const stage = state.kanban[entityCode]?.stages?.[stageId];
-			if (!stage?.requestIds?.includes(requestId)) return;
-			stage.requestIds = stage.requestIds.filter((id) => id !== requestId);
-			stage.loading = !!stage.requestIds.length;
+			const stage = state?.kanban?.[entityCode]?.stages?.[stageId];
+			if (!finishRequest(stage, action.meta.requestId, false)) return;
+			stage.loading = hasRequests(stage);
 			stage.errorMessage = action.payload;
 		},
 		[createTask.fulfilled.type]: (
@@ -481,6 +547,7 @@ const tasksReducer = createSlice({
 				}
 			}
 			state.addedTask = action.payload.task;
+			saveInTree(state, action.payload.task);
 			if (Array.isArray(state.kanban[action.payload.entityCode]?.stages?.[action.payload.stageId]?.data)) {
 				state.kanban[action.payload.entityCode].stages[action.payload.stageId].data = [
 					action.payload.task,
@@ -536,6 +603,7 @@ const tasksReducer = createSlice({
 				}
 			}
 			state.addedTask = action.payload.task;
+			saveInTree(state, action.payload.task);
 			if (Array.isArray(state.kanban[action.payload.entityCode]?.stages?.[action.payload.stageId]?.data)) {
 				state.kanban[action.payload.entityCode].stages[action.payload.stageId].data = [
 					action.payload.task,
@@ -581,6 +649,7 @@ const tasksReducer = createSlice({
 			if (state.isKanban || state.isHierarchy) {
 				state.changeTask = action?.payload;
 			}
+			saveInTree(state, action.payload);
 
 			if (Array.isArray(state?.kanban?.[entityCode]?.stages?.[stageId]?.data)) {
 				state.kanban[entityCode].stages[stageId].loading = false;
@@ -618,6 +687,7 @@ const tasksReducer = createSlice({
 			if (state.isKanban) {
 				state.changeTask = action?.payload;
 			}
+			saveInTree(state, action.payload);
 
 			if (Array.isArray(state?.kanban?.[entityCode]?.stages?.[stageId]?.data)) {
 				state.kanban[entityCode].stages[stageId].loading = false;
@@ -693,28 +763,22 @@ const tasksReducer = createSlice({
 			state.loadingMassActionsTasks = false;
 			state.errorLoadingMassActionsTasks = action.payload;
 		},
-		[deleteTask.fulfilled.type]: (
-			state,
-			action: PayloadAction<IDeleteTaskPayload, string, { arg: { id: string; entityCode: string; stageId: number } }>,
-		) => {
-			const { id, entityCode, stageId } = action.meta.arg;
+		[deleteTask.fulfilled.type]: (state, action: PayloadAction<IDeleteTaskPayload, string, { arg: IDeleteTaskPayload }>) => {
+			const id = String(action.payload?.id ?? action.meta.arg.id);
 			state.loadingMassActionsTasks = false;
+			state.loadingDeletingTask = false;
 			state.errorLoadingMassActionsTasks = null;
 			if (state.isKanban || state.isHierarchy) {
-				state.deleteTaskId = +action?.payload?.id;
+				state.deleteTaskId = +id;
 			}
-			if (state.isTable) {
-				const meta = ensureMeta(state);
-				meta.total = Math.max(0, (meta.total ?? 0) - 1);
-			}
-			if (state.isTable) {
-				if (state.tasksServiceType === action.payload.type) {
-					state.tasks.data = state.tasks.data.filter((task) => task?.id !== String(action?.payload?.id));
-				}
-			}
-			if (Array.isArray(state?.kanban?.[entityCode]?.stages?.[stageId]?.data)) {
-				state.kanban[entityCode].stages[stageId].data = state.kanban[entityCode].stages[stageId].data.filter((item) => item?.id !== id);
-				if (state.kanban[entityCode].stages[stageId].meta) state.kanban[entityCode].stages[stageId].meta.total--;
+			const isInTable = removeFromTable(state, id);
+			const isOnBoard = !!removeFromStages(state, id);
+			const isInTree = !!state.hierarchy?.tasks[id];
+			// a task that is not on the screen is counted by its event
+			if (isInTable || isOnBoard || isInTree) state.deletedHere[id] = true;
+			if (state.hierarchy) {
+				removeFromTree(state.hierarchy, id, 'all');
+				syncTreeTotal(state);
 			}
 		},
 		[deleteTask.pending.type]: (state) => {
@@ -729,26 +793,25 @@ const tasksReducer = createSlice({
 			state.loadingDeletingTask = false;
 			state.errorLoadingDeletingTask = null;
 
-			const admin = action.payload.admin;
+			const { admin, all, taskIds, profile } = action.payload;
+			const exceptIds = action.payload.exceptIds ?? [];
+			if (!state.isTable) return;
 
-			if (state.isTable) {
-				const meta = ensureMeta(state);
-				state.tasks.data = state.tasks.data.filter((task) => {
-					const setterTaskUser = task?.setterId === String(action.payload.profile.id);
-
-					const checkPermissionsForEdit = admin || setterTaskUser;
-
-					if (action.payload.all && checkPermissionsForEdit) {
-						meta.total = 0;
-					} else if (action.payload.all && checkPermissionsForEdit && action.payload.exceptIds.length) {
-						meta.total = action.payload.exceptIds.length;
-					} else {
-						meta.total = Math.max(0, (meta.total ?? 0) - action.payload.taskIds.length);
-					}
-
-					return checkPermissionsForEdit && !action.payload.taskIds.includes(task?.id);
-				});
-			}
+			const isDeleted = (task: ITask) => {
+				if (!admin && task?.setterId !== String(profile?.id)) return false;
+				return all ? !exceptIds.some((id) => String(id) === task?.id) : taskIds.includes(task?.id);
+			};
+			const loaded = new Set(state.tasks.data.map((task) => task?.id));
+			const deleted = state.tasks.data.filter(isDeleted).map((task) => task.id);
+			// the ones selected on other pages: whether this person may delete them is known only to the server
+			const others = all ? [] : taskIds.filter((id) => !loaded.has(id));
+			state.tasks.data = state.tasks.data.filter((task) => !deleted.includes(task?.id));
+			[...deleted, ...others].forEach((id) => {
+				state.deletedHere[id] = true;
+			});
+			const meta = ensureMeta(state);
+			if (all && admin) meta.total = exceptIds.length;
+			else meta.total = Math.max(0, (meta.total ?? 0) - deleted.length - others.length);
 		},
 		[massTasksDeletion.pending.type]: (state) => {
 			state.loadingDeletingTask = true;
@@ -776,6 +839,7 @@ const tasksReducer = createSlice({
 			if (state.isKanban || state.isHierarchy) {
 				state.changeTask = action?.payload;
 			}
+			saveInTree(state, action.payload);
 			if (Array.isArray(state?.kanban?.[entityCode]?.stages?.[stageId]?.data)) {
 				state.kanban[entityCode].stages[stageId].loading = false;
 				state.kanban[entityCode].stages[stageId].errorMessage = null;
@@ -978,6 +1042,8 @@ const tasksReducer = createSlice({
 });
 
 export const {
+	applyLiveTaskChanges,
+	clearHierarchy,
 	setTasks,
 	clearAddedTaskReducer,
 	clearAddedToKanbanTaskReducer,

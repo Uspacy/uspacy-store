@@ -6,10 +6,11 @@ import { ITask, ITasksParams, taskType } from '@uspacy/sdk/lib/models/tasks';
 import { updateTaskStatusActionType } from '@uspacy/sdk/lib/services/TasksService/dto/create-update-task.dto';
 import { IMassActions } from '@uspacy/sdk/lib/services/TasksService/dto/mass-actions.dto';
 
+import { getPageToLoad } from '../../helpers/listRequests';
 import { transformKeysToCaseByType } from '../../helpers/objectsUtilities';
 import { updateOnboardingTourTask } from '../onboardingTour';
 import { emulateLoading, findMockTask, getOnboardingTourMocks, toMockResponse } from '../onboardingTour/helpers';
-import { ICreateTaskPayload, IDeleteTaskPayload, IMoveCardsData } from './types';
+import { ICreateTaskPayload, IDeleteTaskPayload, IMoveCardsData, IState } from './types';
 
 const MOCK_STATUS_BY_ACTION: Partial<Record<updateTaskStatusActionType, string>> = {
 	start: 'inWork',
@@ -34,7 +35,7 @@ export const getTasks = createAsyncThunk(
 			const res = await uspacySdk.tasksService.getTasks(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
-			if (signal.aborted) {
+			if (signal?.aborted) {
 				return {
 					aborted: true,
 				};
@@ -52,7 +53,7 @@ export const getRecurringTemplates = createAsyncThunk(
 			const res = await uspacySdk.tasksService.getRecurringTemplates(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
-			if (signal.aborted) {
+			if (signal?.aborted) {
 				return {
 					aborted: true,
 				};
@@ -70,7 +71,7 @@ export const getOneTimeTemplates = createAsyncThunk(
 			const res = await uspacySdk.tasksService.getOneTimeTemplates(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
-			if (signal.aborted) {
+			if (signal?.aborted) {
 				return {
 					aborted: true,
 				};
@@ -81,9 +82,13 @@ export const getOneTimeTemplates = createAsyncThunk(
 	},
 );
 
+/** `withTree` = the tree is kept in the store and gets live updates there */
 export const getHierarchies = createAsyncThunk(
 	'tasks/getHierarchies',
-	async ({ params, withoutResponsible, signal }: { params: ITasksParams; withoutResponsible?: boolean; signal?: AbortSignal }, thunkAPI) => {
+	async (
+		{ params, withoutResponsible, signal }: { params: ITasksParams; withoutResponsible?: boolean; signal?: AbortSignal; withTree?: boolean },
+		thunkAPI,
+	) => {
 		try {
 			const mockTasks = (await getOnboardingTourMocks(thunkAPI.getState))?.tasks;
 			if (mockTasks) return emulateLoading(toMockResponse(mockTasks, params?.page));
@@ -91,13 +96,26 @@ export const getHierarchies = createAsyncThunk(
 			const res = await uspacySdk.tasksService.getHierarchies(params, withoutResponsible, signal);
 			return res.data;
 		} catch (e) {
-			if (signal.aborted) {
+			if (signal?.aborted) {
 				return {
 					aborted: true,
 				};
 			} else {
 				return thunkAPI.rejectWithValue(e);
 			}
+		}
+	},
+);
+
+/** The next part of the tree: of its top or, with `parentId`, of the children of one task */
+export const getHierarchyPage = createAsyncThunk(
+	'tasks/getHierarchyPage',
+	async ({ params, parentId }: { params: ITasksParams; parentId?: string }, { rejectWithValue }) => {
+		try {
+			const res = await uspacySdk.tasksService.getHierarchies({ ...params, ...(parentId && { parentId }) }, false, null);
+			return res.data;
+		} catch (e) {
+			return rejectWithValue(e);
 		}
 	},
 );
@@ -107,6 +125,7 @@ export const getTasksItemsByStage = createAsyncThunk(
 	async (
 		{
 			filters,
+			entityCode,
 			signal,
 			stageId,
 			stagesIds,
@@ -123,10 +142,12 @@ export const getTasksItemsByStage = createAsyncThunk(
 			const mockTasks = (await getOnboardingTourMocks(getState))?.tasks;
 			if (mockTasks) return emulateLoading(toMockResponse(getMockTasksByStage(mockTasks, stageId, stagesIds), filters?.page));
 
-			const res = await uspacySdk.tasksService.getTasks(filters);
+			const { tasks } = getState() as { tasks?: IState };
+			const loaded = tasks?.kanban?.[entityCode]?.stages?.[stageId]?.data?.length;
+			const res = await uspacySdk.tasksService.getTasks(getPageToLoad(filters, loaded));
 			return res.data;
 		} catch (e) {
-			if (signal.aborted) {
+			if (signal?.aborted) {
 				return {
 					aborted: true,
 				};
