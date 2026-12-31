@@ -28,7 +28,9 @@ export const takeFromLists = (entity: EntityItems, id: number): IDeletedPlace[] 
 
 	if (entity.pendingNewItems?.some((item) => item.id === id)) {
 		entity.pendingNewItems = entity.pendingNewItems.filter((item) => item.id !== id);
-		if (entity.meta) entity.meta.total = Math.max((entity.meta.total || 1) - 1, 0);
+		// the record is counted once, wherever it is
+		const isCounted = places.some(({ group }) => group === 'table');
+		if (entity.meta && !isCounted) entity.meta.total = Math.max((entity.meta.total || 1) - 1, 0);
 	}
 	return places;
 };
