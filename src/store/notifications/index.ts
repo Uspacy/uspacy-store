@@ -42,9 +42,11 @@ const notificationsReducer = createSlice({
 		},
 		[fetchNotifications.pending.type]: (state) => {
 			state.loading = true;
+			state.loadFailed = false;
 		},
 		[fetchNotifications.rejected.type]: (state) => {
 			state.loading = false;
+			state.loadFailed = true;
 		},
 	},
 });

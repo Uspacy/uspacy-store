@@ -3,6 +3,8 @@ import { IEntityAmount, IEntityData } from '@uspacy/sdk/lib/models/crm-entities'
 import { IErrors } from '@uspacy/sdk/lib/models/crm-errors';
 import { IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
 
+import { IRequestedList } from '../../../helpers/listRequests';
+
 export interface EntityItemsSummary {
 	data?: ICallsSummary;
 	loading: boolean;
@@ -10,7 +12,14 @@ export interface EntityItemsSummary {
 	requestId?: string;
 }
 
-export interface EntityItems extends IResponseWithMeta<IEntityData> {
+export interface IDeletedPlace {
+	group: 'table' | 'stages' | 'timePeriods';
+	key: string;
+	index: number;
+	item: IEntityData;
+}
+
+export interface EntityItems extends IResponseWithMeta<IEntityData>, IRequestedList {
 	loading: boolean;
 	errorMessage?: IErrors;
 	movingCard?: boolean;
@@ -20,21 +29,36 @@ export interface EntityItems extends IResponseWithMeta<IEntityData> {
 	pendingNewItems?: IEntityData[];
 	/** snapshots of optimistic stage moves, keyed by thunk requestId, used to roll back on reject */
 	moveRollbacks?: Record<string, IMoveRollback>;
+	/** records deleted in this window and where they were: a failed delete puts them back, their live event is not counted again */
+	deletedHere?: Record<number, IDeletedPlace[]>;
+	/** everything but these records was deleted in this window: the events of the rest are already counted, until the list is loaded again */
+	deletedAllExcept?: number[];
 	summary?: EntityItemsSummary;
 	stages?: {
 		[key: string]: {
 			loading: boolean;
 			errorMessage?: IErrors;
 			currencyAmount?: IEntityAmount;
+			/** grows when the sum cannot be told without the server: a card in another currency or not loaded has changed */
+			amountOutdated?: number;
+			/** the number of cards in the column the sum was counted for */
+			amountTotal?: number;
+			/** the last request of the sum: a board brings it even when the cards of the column were asked for again */
+			amountRequestId?: string;
+			amountRequestedAt?: number;
+			/** when the shown sum was asked for */
+			amountCountedAt?: number;
 			loadingCurrencyAmount?: boolean;
 			errorCurrencyAmount?: IErrors;
-		} & IResponseWithMeta<IEntityData>;
+		} & IResponseWithMeta<IEntityData> &
+			IRequestedList;
 	};
 	timePeriods?: {
 		[key: string]: {
 			loading: boolean;
 			errorMessage?: IErrors;
-		} & IResponseWithMeta<IEntityData>;
+		} & IResponseWithMeta<IEntityData> &
+			IRequestedList;
 	};
 }
 

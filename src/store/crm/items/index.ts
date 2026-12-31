@@ -1,4 +1,4 @@
-import { createSlice, current, isDraft, PayloadAction } from '@reduxjs/toolkit';
+import { AnyAction, createSlice, current, isAnyOf, isDraft, PayloadAction } from '@reduxjs/toolkit';
 import { ICallsSummary } from '@uspacy/sdk/lib/models/crm-calls';
 import { IEntityAmount, IEntityData } from '@uspacy/sdk/lib/models/crm-entities';
 import { IErrors } from '@uspacy/sdk/lib/models/crm-errors';
@@ -8,6 +8,7 @@ import { IMassActions } from '@uspacy/sdk/lib/models/crm-mass-actions';
 import { IProduct } from '@uspacy/sdk/lib/models/crm-products';
 import { IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
 
+import { finishRequest, getColumnMeta, isLastAmountRequest, isTotalLive, startAmountRequest, startRequest } from '../../../helpers/listRequests';
 import { normalizeProducts } from '../../../helpers/normalizeProduct';
 import {
 	createEntityItem,
@@ -24,6 +25,9 @@ import {
 	updateEntityItem,
 	uploadEntityItemAvatar,
 } from './actions';
+import { returnToLists, takeFromLists } from './deleteHelpers';
+import { applyChanges, ILiveChange } from './liveChanges';
+import { checkAmountTotal, updateStageAmounts } from './stageAmounts';
 import { findItemInStages, insertIntoStage, isStale, moveCardBetweenStages, patchItemInList, removeFromStage } from './stageHelpers';
 import { IMoveCardsData, IMoveRollback, IState } from './types';
 
@@ -171,6 +175,17 @@ const itemsReducer = createSlice({
 				fallbackItem: listItem ? { ...listItem, ...patch } : payloadItem && !partial ? patch : undefined,
 			});
 		},
+		/** One dispatch for a whole batch of live events: the lists are recalculated once */
+		applyLiveChanges: (state, action: PayloadAction<{ entityCode: string; changes: ILiveChange[] }>) => {
+			const entity = state[action.payload.entityCode];
+			if (!entity) return;
+			const totals = new Map(Object.entries(entity.stages ?? {}).map(([key, stage]) => [key, stage.meta?.total]));
+			applyChanges(entity, action.payload.changes);
+			totals.forEach((total, key) => {
+				const stage = entity.stages[key];
+				if (stage?.meta && stage.meta.total !== total) stage.changedAt = Date.now();
+			});
+		},
 		deleteEntityItemLocal: (state, action: PayloadAction<{ id: number; entityCode: string; stageId?: number }>) => {
 			const { entityCode, stageId, id } = action.payload;
 			if (Array.isArray(state[entityCode]?.data)) {
@@ -235,9 +250,10 @@ const itemsReducer = createSlice({
 	extraReducers: {
 		[fetchEntityItems.fulfilled.type]: (
 			state,
-			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string } }>,
+			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string }; requestId: string }>,
 		) => {
 			const { entityCode } = action.meta.arg;
+			if (!finishRequest(state[entityCode], action.meta.requestId)) return;
 			state[entityCode].loading = false;
 			state[entityCode].errorMessage = null;
 			if (entityCode === 'products') {
@@ -249,7 +265,7 @@ const itemsReducer = createSlice({
 			state[entityCode].links = action.payload.links;
 			state[entityCode].pendingNewItems = [];
 		},
-		[fetchEntityItems.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string } }>) => {
+		[fetchEntityItems.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { entityCode: string }; requestId: string }>) => {
 			const { entityCode } = action.meta.arg;
 			if (!state[entityCode]) {
 				state[entityCode] = {
@@ -258,11 +274,14 @@ const itemsReducer = createSlice({
 					timePeriods: {},
 				};
 			}
+			startRequest(state[entityCode], action.meta.requestId);
+			delete state[entityCode].deletedAllExcept;
 			state[entityCode].loading = true;
 			state[entityCode].errorMessage = null;
 		},
-		[fetchEntityItems.rejected.type]: (state, action: PayloadAction<IErrors, string, { arg: { entityCode: string } }>) => {
+		[fetchEntityItems.rejected.type]: (state, action: PayloadAction<IErrors, string, { arg: { entityCode: string }; requestId: string }>) => {
 			const { entityCode } = action.meta.arg;
+			if (!finishRequest(state[entityCode], action.meta.requestId, false)) return;
 			state[entityCode].loading = false;
 			state[entityCode].errorMessage = action.payload;
 			state[entityCode].meta = { total: 0, page: 1, list: 20 };
@@ -294,20 +313,29 @@ const itemsReducer = createSlice({
 
 		[fetchEntityItemsByStage.fulfilled.type]: (
 			state,
-			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string; stageId: number } }>,
+			action: PayloadAction<
+				IResponseWithMeta<IEntityData>,
+				string,
+				{ arg: { entityCode: string; stageId: number; filters?: IEntityFilters }; requestId: string }
+			>,
 		) => {
-			const { entityCode, stageId } = action.meta.arg;
-			if (!state[entityCode]?.stages?.[stageId]) return;
-			state[entityCode].stages[stageId].data = [...state[entityCode].stages[stageId].data, ...action.payload.data];
-			state[entityCode].stages[stageId].loading = false;
-			state[entityCode].stages[stageId].meta = action.payload.meta;
+			const { entityCode, stageId, filters } = action.meta.arg;
+			const stage = state[entityCode]?.stages?.[stageId];
+			const isLive = !!stage?.meta && isTotalLive(stage);
+			if (!finishRequest(stage, action.meta.requestId, !isLive)) return;
+			const known = new Set(stage.data.map((item) => item.id));
+			stage.data = [...stage.data, ...action.payload.data.filter((item) => !known.has(item.id))];
+			stage.loading = false;
+			const meta = isLive ? { ...action.payload.meta, total: stage.meta.total } : action.payload.meta;
+			stage.meta = getColumnMeta(meta, filters, stage.data.length);
+			checkAmountTotal(stage);
 		},
 		[fetchEntityItemsByStage.pending.type]: (
 			state,
 			action: PayloadAction<
 				unknown,
 				string,
-				{ arg: { entityCode: string; stageId?: number; filters: Omit<IEntityFilters, 'openDatePicker'> } }
+				{ arg: { entityCode: string; stageId?: number; filters: Omit<IEntityFilters, 'openDatePicker'> }; requestId: string }
 			>,
 		) => {
 			const { entityCode, stageId, filters } = action.meta.arg;
@@ -328,46 +356,53 @@ const itemsReducer = createSlice({
 				loading: true,
 				errorMessage: null,
 			};
+			startRequest(state[entityCode].stages[stageId], action.meta.requestId, filters.page === 1);
 		},
 		[fetchEntityItemsByStage.rejected.type]: (
 			state,
-			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageId: number } }>,
+			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
-			if (state?.[entityCode]?.stages?.[stageId]) {
+			if (finishRequest(state?.[entityCode]?.stages?.[stageId], action.meta.requestId, false)) {
 				state[entityCode].stages[stageId].loading = false;
 			}
 		},
 
 		[fetchKanbanBoard.fulfilled.type]: (
 			state,
-			action: PayloadAction<IKanbanBoardResponse, string, { arg: { entityCode: string; stageIds: (string | number)[] } }>,
+			action: PayloadAction<IKanbanBoardResponse, string, { arg: { entityCode: string; stageIds: (string | number)[] }; requestId: string }>,
 		) => {
 			const { entityCode } = action.meta.arg;
 			if (!state[entityCode]) {
 				state[entityCode] = { ...initialData, stages: {} };
 			}
 			Object.entries(action.payload?.stages || {}).forEach(([stageId, stage]) => {
+				const shown = state[entityCode].stages[stageId];
+				const isAmountActual = isLastAmountRequest(shown, action.meta.requestId);
+				const isDataActual = !shown || finishRequest(shown, action.meta.requestId);
 				state[entityCode].stages[stageId] = {
 					...initialData,
-					...(state[entityCode].stages[stageId] || {}),
-					data: stage.data,
-					meta: stage.meta,
-					currencyAmount: stage.amount ?? undefined,
-					loading: false,
-					loadingCurrencyAmount: false,
-					errorMessage: null,
+					...(shown || {}),
+					...(isDataActual && { data: stage.data, meta: stage.meta, loading: false, errorMessage: null }),
+					...(isAmountActual && {
+						currencyAmount: stage.amount ?? undefined,
+						amountOutdated: stage.amount ? shown?.amountOutdated ?? 0 : undefined,
+						amountTotal: stage.meta?.total,
+						amountCountedAt: shown?.amountRequestedAt,
+						loadingCurrencyAmount: false,
+					}),
 				};
 			});
 		},
 		[fetchKanbanBoard.pending.type]: (
 			state,
-			action: PayloadAction<unknown, string, { arg: { entityCode: string; stageIds: (string | number)[] } }>,
+			action: PayloadAction<unknown, string, { arg: { entityCode: string; stageIds: (string | number)[] }; requestId: string }>,
 		) => {
 			const { entityCode, stageIds } = action.meta.arg;
 			if (!state[entityCode]) {
 				state[entityCode] = { ...initialData, stages: {} };
 			}
+			delete state[entityCode].deletedAllExcept;
 			(stageIds || []).forEach((stageId) => {
 				state[entityCode].stages[stageId] = {
 					...initialData,
@@ -377,20 +412,21 @@ const itemsReducer = createSlice({
 					meta: undefined,
 					loading: true,
 					loadingCurrencyAmount: true,
+					...startAmountRequest(action.meta.requestId),
 					errorMessage: null,
 				};
+				startRequest(state[entityCode].stages[stageId], action.meta.requestId);
 			});
 		},
 		[fetchKanbanBoard.rejected.type]: (
 			state,
-			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageIds: (string | number)[] } }>,
+			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageIds: (string | number)[] }; requestId: string }>,
 		) => {
 			const { entityCode, stageIds } = action.meta.arg;
 			(stageIds || []).forEach((stageId) => {
-				if (state?.[entityCode]?.stages?.[stageId]) {
-					state[entityCode].stages[stageId].loading = false;
-					state[entityCode].stages[stageId].loadingCurrencyAmount = false;
-				}
+				const stage = state?.[entityCode]?.stages?.[stageId];
+				if (stage && isLastAmountRequest(stage, action.meta.requestId)) stage.loadingCurrencyAmount = false;
+				if (finishRequest(stage, action.meta.requestId, false)) stage.loading = false;
 			});
 		},
 		[updateEntityItem.fulfilled.type]: (
@@ -485,12 +521,15 @@ const itemsReducer = createSlice({
 			if (Array.isArray(state[entityCode]?.data)) {
 				state[entityCode].loading = false;
 				state[entityCode].errorMessage = null;
-				state[entityCode].data = [action.payload, ...state[entityCode].data];
-				if (state[entityCode].meta) state[entityCode].meta.total++;
+				// the live event of the same record may come before the response
+				const pending = state[entityCode].pendingNewItems ?? [];
+				const isCounted = [...pending, ...state[entityCode].data].some((item) => item.id === action.payload?.id);
+				state[entityCode].pendingNewItems = pending.filter((item) => item.id !== action.payload?.id);
+				state[entityCode].data = [action.payload, ...state[entityCode].data.filter((item) => item.id !== action.payload?.id)];
+				if (state[entityCode].meta && !isCounted) state[entityCode].meta.total++;
 			}
 			if (Array.isArray(state[entityCode]?.stages?.[stageId]?.data)) {
-				state[entityCode].stages[stageId].data = [action.payload, ...state[entityCode].stages[stageId].data];
-				if (state[entityCode].stages[stageId].meta) state[entityCode].stages[stageId].meta.total++;
+				insertIntoStage(state[entityCode].stages[stageId], action.payload);
 				state[entityCode].stages[stageId].loading = false;
 				state[entityCode].stages[stageId].errorMessage = null;
 			}
@@ -534,23 +573,22 @@ const itemsReducer = createSlice({
 			}
 		},
 
-		[deleteEntityItem.pending.type]: (
-			state,
-			action: PayloadAction<unknown, string, { arg: { id: Number; entityCode: string; stageId?: number; timePeriod?: string } }>,
-		) => {
-			const { entityCode, stageId, id, timePeriod } = action.meta.arg;
-			if (Array.isArray(state[entityCode]?.data)) {
-				state[entityCode].data = state[entityCode].data.filter((item) => item.id !== id);
-				if (state[entityCode].meta) state[entityCode].meta.total--;
-			}
-			if (Array.isArray(state[entityCode]?.stages?.[stageId]?.data)) {
-				state[entityCode].stages[stageId].data = state[entityCode].stages[stageId].data.filter((item) => item.id !== id);
-				if (state[entityCode].stages[stageId].meta) state[entityCode].stages[stageId].meta.total--;
-			}
-			if (Array.isArray(state[entityCode]?.timePeriods?.[timePeriod]?.data)) {
-				state[entityCode].timePeriods[timePeriod].data = state[entityCode].timePeriods[timePeriod].data.filter((item) => item.id !== id);
-				state[entityCode].timePeriods[timePeriod].meta.total--;
-			}
+		[deleteEntityItem.pending.type]: (state, action: PayloadAction<unknown, string, { arg: { id: number; entityCode: string } }>) => {
+			const { entityCode, id } = action.meta.arg;
+			const entity = state[entityCode];
+			if (!entity) return;
+			const places = takeFromLists(entity, id);
+			// a record that is on no list is left to its live event
+			if (places.length) entity.deletedHere = { ...entity.deletedHere, [id]: places };
+		},
+		[deleteEntityItem.rejected.type]: (state, action: PayloadAction<IErrors, string, { arg: { id: number; entityCode: string } }>) => {
+			const { entityCode, id } = action.meta.arg;
+			const places = state[entityCode]?.deletedHere?.[id];
+			if (!places) return;
+			delete state[entityCode].deletedHere[id];
+			// 404: somebody else has already deleted it
+			const error = action.payload as IErrors & { response?: { status?: number } };
+			if ((error?.response?.status ?? error?.status) !== 404) returnToLists(state[entityCode], places);
 		},
 
 		[moveItemFromStageToStage.fulfilled.type]: (
@@ -612,7 +650,6 @@ const itemsReducer = createSlice({
 				...item,
 				kanban_stage_id: stageId,
 				kanban_reason_id: reasonId ?? null,
-				updated_at: now,
 				changed_by: profileId,
 				...(isFinishedStage && {
 					first_closed_at: item?.first_closed_at || now,
@@ -706,42 +743,26 @@ const itemsReducer = createSlice({
 		},
 
 		[massItemsDeletion.fulfilled.type]: (state, action: PayloadAction<unknown, string, { arg: IMassActions & { entityCode: string } }>) => {
-			const { entityCode } = action.meta.arg;
-			if (!state?.[entityCode]) return;
-			const hasKandban = Array.isArray(Object.keys(state[entityCode]?.stages || {}));
-			state[entityCode].loading = false;
-			state[entityCode].errorMessage = null;
-			state[entityCode].data = state[entityCode].data.filter((item) => !(action.meta.arg.entityIds || []).map(Number).includes(item.id));
+			const { entityCode, all } = action.meta.arg;
+			const entity = state?.[entityCode];
+			if (!entity) return;
+			entity.loading = false;
+			entity.errorMessage = null;
 
-			if (hasKandban) {
-				Object.keys(state[entityCode].stages).forEach((stageId) => {
-					state[entityCode].stages[stageId].data = state[entityCode].stages[stageId].data.filter(
-						(item) => !action.meta.arg.exceptIds.map(Number).includes(item.id),
-					);
-				});
-			}
-			if (action.meta.arg.all) {
-				if (hasKandban) {
-					Object.keys(state[entityCode].stages).forEach((stageId) => {
-						state[entityCode].stages[stageId].meta.total = 0;
-					});
-				}
-				state[entityCode].meta.total = 0;
-			} else if (action.meta.arg.all && action.meta.arg.exceptIds.length) {
-				state[entityCode].meta.total = action.meta.arg.exceptIds.length;
-				if (hasKandban) {
-					Object.keys(state[entityCode].stages).forEach((stageId) => {
-						state[entityCode].stages[stageId].meta.total = action.meta.arg.exceptIds.length;
-					});
-				}
-			} else {
-				state[entityCode].meta.total -= action.meta.arg.entityIds?.length || 0;
-				if (hasKandban) {
-					Object.keys(state[entityCode].stages).forEach((stageId) => {
-						state[entityCode].stages[stageId].meta.total -= action.meta.arg.exceptIds.length;
-					});
-				}
-			}
+			// "all" keeps only the excepted records, otherwise only the selected ones are deleted
+			const ids = new Set(((all ? action.meta.arg.exceptIds : action.meta.arg.entityIds) || []).map(Number));
+			const isKept = (item: IEntityData) => ids.has(item.id) === !!all;
+
+			entity.data = (entity.data ?? []).filter(isKept);
+			if (entity.meta) entity.meta.total = all ? ids.size : Math.max((entity.meta.total || 0) - ids.size, 0);
+			Object.values(entity.stages ?? {}).forEach((stage) => {
+				if (!Array.isArray(stage?.data)) return;
+				const kept = stage.data.filter(isKept);
+				if (stage.meta) stage.meta.total = all ? kept.length : Math.max((stage.meta.total || 0) - (stage.data.length - kept.length), 0);
+				stage.data = kept;
+			});
+			if (all) entity.deletedAllExcept = [...ids];
+			else entity.deletedHere = { ...entity.deletedHere, ...Object.fromEntries([...ids].map((id) => [id, []])) };
 		},
 		[massItemsDeletion.pending.type]: (state, action: PayloadAction<unknown, string, { arg: IMassActions & { entityCode: string } }>) => {
 			const { entityCode } = action.meta.arg;
@@ -757,11 +778,15 @@ const itemsReducer = createSlice({
 		},
 		[getEntitiesCurrenciesAmount.fulfilled.type]: (
 			state,
-			action: PayloadAction<IEntityAmount, string, { arg: { entityCode: string; stageId: number } }>,
+			action: PayloadAction<IEntityAmount, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
+			if (!isLastAmountRequest(state[entityCode].stages[stageId], action.meta.requestId)) return;
 
 			state[entityCode].stages[stageId].currencyAmount = action.payload;
+			state[entityCode].stages[stageId].amountOutdated ??= 0;
+			state[entityCode].stages[stageId].amountTotal = state[entityCode].stages[stageId].meta?.total;
+			state[entityCode].stages[stageId].amountCountedAt = state[entityCode].stages[stageId].amountRequestedAt;
 			state[entityCode].stages[stageId].loadingCurrencyAmount = false;
 			state[entityCode].stages[stageId].errorCurrencyAmount = null;
 		},
@@ -770,7 +795,7 @@ const itemsReducer = createSlice({
 			action: PayloadAction<
 				unknown,
 				string,
-				{ arg: { entityCode: string; stageId?: number; filters: Omit<IEntityFilters, 'openDatePicker'> } }
+				{ arg: { entityCode: string; stageId?: number; filters: Omit<IEntityFilters, 'openDatePicker'> }; requestId: string }
 			>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
@@ -783,22 +808,25 @@ const itemsReducer = createSlice({
 			state[entityCode].stages[stageId] = {
 				...state[entityCode].stages[stageId],
 				loadingCurrencyAmount: true,
+				...startAmountRequest(action.meta.requestId),
 				errorCurrencyAmount: null,
 			};
 		},
 		[getEntitiesCurrenciesAmount.rejected.type]: (
 			state,
-			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageId: number } }>,
+			action: PayloadAction<IErrors, string, { arg: { entityCode: string; stageId: number }; requestId: string }>,
 		) => {
 			const { entityCode, stageId } = action.meta.arg;
 			if (!state[entityCode]?.stages?.[stageId]) return;
+			if (!isLastAmountRequest(state[entityCode].stages[stageId], action.meta.requestId)) return;
 			state[entityCode].stages[stageId].loadingCurrencyAmount = false;
 		},
 		[fetchEntityItemsByTimePeriod.fulfilled.type]: (
 			state,
-			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string; timePeriod: string } }>,
+			action: PayloadAction<IResponseWithMeta<IEntityData>, string, { arg: { entityCode: string; timePeriod: string }; requestId: string }>,
 		) => {
 			const { entityCode, timePeriod } = action.meta.arg;
+			if (!finishRequest(state[entityCode]?.timePeriods?.[timePeriod], action.meta.requestId)) return;
 
 			state[entityCode].timePeriods[timePeriod].data = [...state[entityCode].timePeriods[timePeriod].data, ...action.payload.data];
 			state[entityCode].timePeriods[timePeriod].loading = false;
@@ -809,7 +837,7 @@ const itemsReducer = createSlice({
 			action: PayloadAction<
 				unknown,
 				string,
-				{ arg: { entityCode: string; timePeriod: string; filters: Omit<IEntityFilters, 'openDatePicker'> } }
+				{ arg: { entityCode: string; timePeriod: string; filters: Omit<IEntityFilters, 'openDatePicker'> }; requestId: string }
 			>,
 		) => {
 			const { entityCode, timePeriod, filters } = action.meta.arg;
@@ -830,12 +858,14 @@ const itemsReducer = createSlice({
 				loading: true,
 				errorMessage: null,
 			};
+			startRequest(state[entityCode].timePeriods[timePeriod], action.meta.requestId, filters.page === 1);
 		},
 		[fetchEntityItemsByTimePeriod.rejected.type]: (
 			state,
-			action: PayloadAction<IErrors, string, { arg: { entityCode: string; timePeriod: string } }>,
+			action: PayloadAction<IErrors, string, { arg: { entityCode: string; timePeriod: string }; requestId: string }>,
 		) => {
 			const { entityCode, timePeriod } = action.meta.arg;
+			if (!finishRequest(state[entityCode]?.timePeriods?.[timePeriod], action.meta.requestId, false)) return;
 
 			state[entityCode].timePeriods[timePeriod].loading = false;
 		},
@@ -885,10 +915,34 @@ export const {
 	setCompleteModalOpen,
 	updateEntityItemLocal,
 	moveItemFromStageToStageLocal,
+	applyLiveChanges,
 	deleteEntityItemLocal,
 	addEntityItemToStageLocal,
 	addPendingNewItem,
 	removePendingItem,
 	flushPendingNewItems,
 } = itemsReducer.actions;
-export default itemsReducer.reducer;
+
+/** Change cards that are already on the board. Loading of cards is not here: the server counts them in the sum by itself */
+const changesCards = isAnyOf(
+	applyLiveChanges,
+	updateEntityItemLocal,
+	moveItemFromStageToStageLocal,
+	deleteEntityItemLocal,
+	addEntityItemToStageLocal,
+	createEntityItem.fulfilled,
+	updateEntityItem.fulfilled,
+	deleteEntityItem.pending,
+	deleteEntityItem.rejected,
+	moveItemFromStageToStage.pending,
+	moveItemFromStageToStage.fulfilled,
+	moveItemFromStageToStage.rejected,
+	massItemsDeletion.fulfilled,
+);
+
+const reducer = (state: IState | undefined, action: AnyAction): IState => {
+	const next = itemsReducer.reducer(state, action);
+	return state && changesCards(action) ? updateStageAmounts(state, next) : next;
+};
+
+export default reducer;
