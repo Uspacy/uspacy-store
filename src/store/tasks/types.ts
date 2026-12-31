@@ -3,6 +3,9 @@ import { IField } from '@uspacy/sdk/lib/models/field';
 import { IMeta, IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
 import { ITask, ITasksParams, taskType } from '@uspacy/sdk/lib/models/tasks';
 
+import { IRequestedList } from '../../helpers/listRequests';
+import { IHierarchy } from './hierarchy';
+
 export interface IMoveCardsData {
 	taskId: number;
 	stageId: number;
@@ -34,9 +37,21 @@ export interface ICreateTaskPayload {
 	stageId?: number;
 }
 
+export type ITaskStage = {
+	loading: boolean;
+	errorMessage?: IErrorsAxiosResponse;
+} & IResponseWithMeta<ITask> &
+	IRequestedList;
+
 export interface IState {
 	tasks: IResponseWithMeta<ITask>;
 	pendingNewItems: Record<string, ITask[]>;
+	/** requests of the shown table or tree */
+	listRequests: IRequestedList;
+	/** the view of nested tasks, null = it is not open. `meta.total` is the number of its top tasks */
+	hierarchy: IHierarchy | null;
+	/** tasks deleted in this window, the totals already know about them */
+	deletedHere: Record<string, true>;
 	addedTask: ITask;
 	addedToKanbanTask: ITask;
 	changeTask: ITask;
@@ -77,12 +92,7 @@ export interface IState {
 	kanban: {
 		[key: string]: {
 			stages?: {
-				[key: string]: {
-					loading: boolean;
-					errorMessage?: IErrorsAxiosResponse;
-					/** unanswered requests of the current list: an answer to any other request is outdated */
-					requestIds?: string[];
-				} & IResponseWithMeta<ITask>;
+				[key: string]: ITaskStage;
 			};
 		};
 	};

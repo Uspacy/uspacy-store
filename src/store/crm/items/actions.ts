@@ -9,6 +9,7 @@ import { IProduct } from '@uspacy/sdk/lib/models/crm-products';
 import { IField } from '@uspacy/sdk/lib/models/field';
 
 import { getActivitiesParams, getFilterParams } from '../../../helpers/filterFieldsArrs';
+import { getPageToLoad } from '../../../helpers/listRequests';
 import { normalizeCategories, normalizeProduct, normalizeProductForView } from '../../../helpers/normalizeProduct';
 import { updateOnboardingTourEntity } from '../../onboardingTour';
 import {
@@ -21,7 +22,7 @@ import {
 	toMockResponse,
 } from '../../onboardingTour/helpers';
 import { IOnboardingTourMocks } from '../../onboardingTour/types';
-import { IMoveCardsData } from './types';
+import { IMoveCardsData, IState } from './types';
 
 const placeMockItemsOnBoard = (
 	{ getState, dispatch }: { getState: () => unknown; dispatch: (action: unknown) => unknown },
@@ -387,7 +388,7 @@ export const fetchEntityItemsByStage = createAsyncThunk(
 	async (
 		{
 			fields,
-			filters,
+			filters: askedFilters,
 			entityCode,
 			stageId,
 		}: {
@@ -400,7 +401,10 @@ export const fetchEntityItemsByStage = createAsyncThunk(
 	) => {
 		try {
 			const mockItems = (await getOnboardingTourMocks(thunkAPI.getState))?.entities[entityCode];
-			if (mockItems) return emulateLoading(toMockResponse(getMockEntitiesByStage(mockItems, stageId), filters.page));
+			if (mockItems) return emulateLoading(toMockResponse(getMockEntitiesByStage(mockItems, stageId), askedFilters.page));
+
+			const { crm } = thunkAPI.getState() as { crm?: { items?: IState } };
+			const filters = getPageToLoad(askedFilters, crm?.items?.[entityCode]?.stages?.[stageId]?.data?.length);
 
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any, camelcase
 			const { table_fields, ...filtersParams } = filters as any;

@@ -26,6 +26,8 @@ export interface INotification {
 export interface IState {
 	notifications: INotification[];
 	loading: boolean;
+	/** the last load was refused, so the list can be asked for again */
+	loadFailed?: boolean;
 }
 
 export interface ILinkData {
