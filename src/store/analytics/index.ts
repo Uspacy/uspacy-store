@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { IAnalyticReport, IAnalyticReportList, IDashboard, IGoal, IGoalList } from '@uspacy/sdk/lib/models/analytics';
+import { IAnalyticReport, IDashboard, IGoal } from '@uspacy/sdk/lib/models/analytics';
 import { IErrorsAxiosResponse } from '@uspacy/sdk/lib/models/errors';
+import { IResponseWithMeta } from '@uspacy/sdk/lib/models/response';
 
 import { addGoalToLayout, addReportToLayout, removeGoalFromLayout, removeReportFromLayout } from '../../helpers/dashboardHelper';
 import {
@@ -70,7 +71,9 @@ const analyticsReducer = createSlice({
 		},
 	},
 	extraReducers: {
-		[getAnalyticsReportList.fulfilled.type]: (state, action: PayloadAction<IAnalyticReportList>) => {
+		[getAnalyticsReportList.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<IAnalyticReport>>) => {
+			// A newer request has replaced this one and ends the loading itself
+			if (action.payload.aborted) return;
 			state.loadingReports = false;
 			state.errorLoadingReports = null;
 			state.reports = { ...state.reports, data: [...state.reports.data, ...action.payload.data], meta: action.payload.meta };
@@ -192,7 +195,9 @@ const analyticsReducer = createSlice({
 			state.errorLoadingReports = action.payload;
 		},
 
-		[getGoalsList.fulfilled.type]: (state, action: PayloadAction<IGoalList>) => {
+		[getGoalsList.fulfilled.type]: (state, action: PayloadAction<IResponseWithMeta<IGoal>>) => {
+			// A newer request has replaced this one and ends the loading itself
+			if (action.payload.aborted) return;
 			state.loadingGoals = false;
 			state.errorLoadingGoals = null;
 			state.goals = { ...state.goals, data: [...state.goals.data, ...action.payload.data], meta: action.payload.meta };
